@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "544984742373",
+    "project_id": "mvmm-app",
+    "storage_bucket": "mvmm-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:544984742373:android:91a050f0485f3d3cfed70c",
+        "android_client_info": {
+          "package_name": "com.example.mv_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDyG6_DT8X7gnvFFMC-Wvl7ZquJkqPfIyc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

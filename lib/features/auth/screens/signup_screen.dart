@@ -31,6 +31,13 @@ class _SignUpScreenState extends State<SignUpScreen> {
         _passwordController.text,
         _usernameController.text,
       );
+      
+      // If sign-up is successful, check if the widget is still mounted
+      if (mounted) {
+        // Pop the SignUpScreen to go back to the AuthGate, which will show the HomeScreen
+        Navigator.pop(context);
+      }
+
     } catch (e) {
       if (!mounted) return;
       showDialog(

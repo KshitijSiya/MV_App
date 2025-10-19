@@ -1,84 +1,105 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:mv_app/features/finance/models/expense_item_model.dart';
 
 class FinanceService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final FirebaseAuth _auth = FirebaseAuth.instance;
 
-  // --- Shopping List Methods ---
-
-  // Get a stream of shopping list items
-  Stream<QuerySnapshot> getShoppingListStream() {
-    return _firestore.collection('shopping_list').orderBy('name').snapshots();
+  // --- Bill Category Methods ---
+  Stream<QuerySnapshot> getBillCategoriesStream(int year) {
+    return _firestore
+        .collection('bill_categories')
+        .where('year', isEqualTo: year)
+        .orderBy('name')
+        .snapshots();
   }
 
-  // Add a new item to the shopping list
-  Future<void> addShoppingListItem(String itemName) {
-    return _firestore.collection('shopping_list').add({
-      'name': itemName,
-      'isChecked': false,
+  Future<void> addBillCategory(String categoryName, int year) {
+    return _firestore.collection('bill_categories').add({
+      'name': categoryName,
+      'year': year,
     });
   }
 
-  // Update the checked status of an item
-  Future<void> toggleShoppingListItem(String docId, bool isChecked) {
+  // --- Bill Methods ---
+  Stream<QuerySnapshot> getBillsStream(String categoryId) {
     return _firestore
-        .collection('shopping_list')
-        .doc(docId)
-        .update({'isChecked': isChecked});
-  }
-
-  // Delete an item from the shopping list
-  Future<void> deleteShoppingListItem(String docId) {
-    return _firestore.collection('shopping_list').doc(docId).delete();
-  }
-
-  // (Inside your FinanceService class)
-
-  // --- Bill/Expense Methods ---
-  // Get a stream of bills, ordered by creation date
-  Stream<QuerySnapshot> getBillsStream() {
-    return _firestore
+        .collection('bill_categories')
+        .doc(categoryId)
         .collection('bills')
         .orderBy('createdAt', descending: true)
         .snapshots();
   }
-  
+
   Future<void> addBill({
-    required String vendorName,
+    required String categoryId,
+    required String title,
+    required double totalAmount,
     required DateTime receiptDate,
-    required List<ExpenseItem> items,
-    // For now, we will hardcode the category. We will add the UI for this later.
-    required String category, 
+    String? description,
   }) async {
-    // Get current user info
-    final User? currentUser = FirebaseAuth.instance.currentUser;
-    if (currentUser == null) {
-      throw Exception("No user logged in");
-    }
+    final User? currentUser = _auth.currentUser;
+    if (currentUser == null) throw Exception("No user logged in");
+
     final userDoc = await _firestore.collection('users').doc(currentUser.uid).get();
     final username = userDoc.data()?['username'] ?? 'Unknown User';
 
-    // Calculate total amount
-    final double totalAmount = items.fold(0.0, (total, item) => total + item.cost);
-
-    // Convert the list of ExpenseItem objects to a list of Maps for Firestore
-    final List<Map<String, dynamic>> itemsAsMaps = items
-        .map((item) => {'name': item.name, 'cost': item.cost})
-        .toList();
-
-    // Create a new bill document in the 'bills' collection
-    await _firestore.collection('bills').add({
-      'vendorName': vendorName,
-      'receiptDate': Timestamp.fromDate(receiptDate),
-      'createdAt': FieldValue.serverTimestamp(), // Automatic timestamp
-      'items': itemsAsMaps,
+    await _firestore
+        .collection('bill_categories')
+        .doc(categoryId)
+        .collection('bills')
+        .add({
+      'title': title,
+      'description': description,
       'totalAmount': totalAmount,
-      'category': category,
-      'subcategory': null, // We will add this feature later
+      'receiptDate': Timestamp.fromDate(receiptDate),
+      'createdAt': FieldValue.serverTimestamp(),
       'addedByUserId': currentUser.uid,
       'addedByUsername': username,
-      'receiptImageUrl': null, // We will add image upload later
+      'receiptImageUrl': null,
     });
+  }
+
+  // --- Shopping List Category Methods ---
+  Stream<QuerySnapshot> getShoppingListCategoriesStream(int year) {
+    return _firestore
+        .collection('shopping_list_categories')
+        .where('year', isEqualTo: year)
+        .orderBy('name')
+        .snapshots();
+  }
+
+  Future<void> addShoppingListCategory(String categoryName, int year) {
+    return _firestore.collection('shopping_list_categories').add({
+      'name': categoryName,
+      'year': year,
+    });
+  }
+
+  // --- Shopping List Item Methods ---
+  Stream<QuerySnapshot> getShoppingListItemsStream(String categoryId) {
+    return _firestore
+        .collection('shopping_list_categories')
+        .doc(categoryId)
+        .collection('items')
+        .orderBy('name')
+        .snapshots();
+  }
+
+  Future<void> addShoppingListItem(String categoryId, String itemName) {
+    return _firestore
+        .collection('shopping_list_categories')
+        .doc(categoryId)
+        .collection('items')
+        .add({'name': itemName});
+  }
+
+  Future<void> deleteShoppingListItem(String categoryId, String itemId) {
+    return _firestore
+        .collection('shopping_list_categories')
+        .doc(categoryId)
+        .collection('items')
+        .doc(itemId)
+        .delete();
   }
 }

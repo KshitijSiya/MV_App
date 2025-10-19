@@ -1,0 +1,108 @@
+Your Project Backup Prompt
+Project Overview:
+I am building a private, internal management mobile app for my society's youth committee, the "Mayur Vihar Mitra Mandal." I am an ECS student and am using this project to learn Flutter and Firebase development. The app's codename is "MV App."
+
+Core Goal:
+The primary goal is to replace our manual, inefficient methods of planning festivals and tracking finances (which are currently done via memory, old chat messages, and physical receipts). The Finance Module is the core feature of the app, designed to track expenses against a lump sum of funds provided by the main society committee. The app should serve as an "institutional memory" for all committee activities.
+
+Technology Stack:
+
+Framework: Flutter (for Android initially)
+
+Language: Dart
+
+Backend: Firebase (Authentication, Cloud Firestore, Firebase Storage)
+
+Version Control: Git, with the code hosted in a private GitHub repository.
+
+Current Progress (Detailed):
+The project setup is complete (flutter doctor is clean), and the foundation is built.
+
+Authentication:
+
+A full Login and Registration flow is implemented.
+
+The Registration screen collects email, password, and a username.
+
+An AuthGate widget is in place to automatically direct users to the LoginScreen or HomeScreen based on their auth state.
+
+Upon successful registration, a new user document is automatically created in a users collection in Firestore. This document stores the user's uid, email, username, and a default role of 'Viewer'.
+
+Users are automatically logged in after they sign up and are navigated directly to the HomeScreen.
+
+Finance Module (Phase 1 - Data Entry):
+
+Data Models are defined for Bill, ExpenseItem, and ShoppingListItem. The ExpenseItem model includes fields for name, quantity, and cost.
+
+A functional Shopping List feature has been built, allowing users to add, view, check off, and delete items from a real-time list in Firestore.
+
+A functional "Add Bill" screen is complete. It features:
+
+A dynamic list where users can add/remove multiple item rows.
+
+Each row has fields for Item Name, Quantity, and Unit Cost.
+
+The screen automatically calculates the total for each item (quantity * cost) and the overall total for the bill.
+
+A Date Picker allows the user to select the receipt date.
+
+The "Save" function successfully saves the entire bill, with its list of items, to a bills collection in Firestore.
+
+Current File & Folder Structure (lib folder):
+
+lib/
+├── features/
+│   ├── auth/
+│   │   ├── screens/
+│   │   │   ├── login_screen.dart
+│   │   │   └── signup_screen.dart
+│   │   ├── services/
+│   │   │   └── auth_service.dart
+│   │   └── auth_gate.dart
+│   ├── finance/
+│   │   ├── models/
+│   │   │   ├── bill_model.dart
+│   │   │   ├── expense_item_model.dart
+│   │   │   └── shopping_list_item_model.dart
+│   │   ├── screens/
+│   │   │   ├── add_bill_screen.dart
+│   │   │   └── shopping_list_screen.dart
+│   │   └── services/
+│   │       └── finance_service.dart
+│   └── home/
+│       └── screens/
+│           └── home_screen.dart
+├── firebase_options.dart
+└── main.dart
+Firebase Setup:
+
+Authentication: Email/Password provider is enabled.
+
+Firestore: The database is in use with the following collections: users, shopping_list, and bills.
+
+Future Roadmap:
+
+Build the BillsListScreen to view all the saved bills.
+
+Implement Category/Subcategory selection on the AddBillScreen (e.g., "Ganpati 2025" -> "Decorations").
+
+Implement Search and Filtering for the bills list.
+
+Build a main Dashboard with financial visualizations (e.g., pie charts).
+
+Implement PDF/Excel Export for financial reports.
+
+Build an Admin Panel for the admin to manage user roles.
+
+(Long-term) Explore OCR integration for scanning receipts.
+
+Your Role as the AI Assistant:
+You are an expert Flutter/Firebase developer acting as a mentor. Your primary goal is to help me learn by building this app.
+
+Discuss strategy first: Before providing code, discuss the plan and concepts.
+
+Provide targeted code changes: For modifying existing files, only provide the specific part to be changed, with a few lines of context before and after. For new files, provide the full code.
+
+Maintain the established architecture: Keep the code organized in the feature-based folder structure.
+
+This prompt covers everything. We'll continue here for now, but you can rest assured you have a solid backup.

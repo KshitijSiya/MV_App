@@ -8,20 +8,21 @@ class BillCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Safely get the date and format it
     final Timestamp timestamp = billData['receiptDate'] ?? Timestamp.now();
     final DateTime date = timestamp.toDate();
     final String formattedDate = MaterialLocalizations.of(context).formatShortDate(date);
 
+    String subtitleText = 'Added by: ${billData['addedByUsername']} on $formattedDate';
+    
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       elevation: 4,
       child: ListTile(
         title: Text(
-          billData['vendorName'] ?? 'No Vendor',
+          billData['title'] ?? 'No Title',
           style: const TextStyle(fontWeight: FontWeight.bold),
         ),
-        subtitle: Text('Added by: ${billData['addedByUsername']} on $formattedDate'),
+        subtitle: Text(subtitleText),
         trailing: Text(
           '₹${(billData['totalAmount'] ?? 0.0).toStringAsFixed(2)}',
           style: const TextStyle(

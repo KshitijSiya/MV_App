@@ -1,8 +1,6 @@
-import 'package:mv_app/features/finance/screens/bills_list_screen.dart';
-import 'package:mv_app/features/finance/screens/add_bill_screen.dart';
-import 'package:mv_app/features/finance/screens/shopping_list_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:mv_app/features/auth/services/auth_service.dart';
+import 'package:mv_app/features/finance/screens/finance_dashboard_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -13,46 +11,32 @@ class HomeScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Home'),
         actions: [
-          // Logout Button
           IconButton(
-            onPressed: () {
-              final authService = AuthService();
-              authService.signOut();
-            },
+            onPressed: () => AuthService().signOut(),
             icon: const Icon(Icons.logout),
           )
         ],
       ),
       body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Text('You are logged in!'),
-            const SizedBox(height: 20),
-            ElevatedButton.icon(
-              icon: const Icon(Icons.shopping_cart_outlined),
-              label: const Text('Shopping List'),
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (context) => const ShoppingListScreen()),
-                );
-              },
+        child: Padding(
+          padding: const EdgeInsets.all(16.0),
+          child: ElevatedButton.icon(
+            icon: const Icon(Icons.account_balance_wallet),
+            label: const Text('Go to Finance & Shopping'),
+            style: ElevatedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              textStyle: const TextStyle(fontSize: 16),
             ),
-            const SizedBox(height: 10),
-            ElevatedButton.icon(
-              icon: const Icon(Icons.receipt_long_outlined),
-              label: const Text('Manage Finances'),
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (context) => const BillsListScreen()),
-                );
-              },
-            ),
-          ],
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const FinanceDashboardScreen()),
+              );
+            },
+          ),
         ),
       ),
     );
   }
 }
+

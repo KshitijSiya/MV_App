@@ -1,26 +1,56 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-class Bill {
+class BillModel {
   final String id;
   final String title;
-  final String? description;
   final double totalAmount;
-  final Timestamp receiptDate;
-  final Timestamp createdAt;
-  final String addedByUserId;
-  final String addedByUsername;
-  final String? receiptImageUrl;
+  final DateTime receiptDate;
+  final String description;
+  final String createdBy;
+  final String? imageUrl; // Can be null if no image is uploaded
+  final bool isDeleted;
+  final int year;
 
-  Bill({
+  BillModel({
     required this.id,
     required this.title,
-    this.description,
     required this.totalAmount,
     required this.receiptDate,
-    required this.createdAt,
-    required this.addedByUserId,
-    required this.addedByUsername,
-    this.receiptImageUrl,
+    this.description = '',
+    required this.createdBy,
+    this.imageUrl,
+    this.isDeleted = false,
+    required this.year,
   });
-}
 
+  // Convert a BillModel into a Map
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'title': title,
+      'totalAmount': totalAmount,
+      'receiptDate': Timestamp.fromDate(receiptDate),
+      'description': description,
+      'createdBy': createdBy,
+      'imageUrl': imageUrl,
+      'isDeleted': isDeleted,
+      'year': year,
+    };
+  }
+
+  // Create a BillModel from a Firestore document
+  factory BillModel.fromFirestore(DocumentSnapshot doc) {
+    Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
+    return BillModel(
+      id: doc.id,
+      title: data['title'] ?? '',
+      totalAmount: (data['totalAmount'] ?? 0).toDouble(),
+      receiptDate: (data['receiptDate'] as Timestamp).toDate(),
+      description: data['description'] ?? '',
+      createdBy: data['createdBy'] ?? '',
+      imageUrl: data['imageUrl'],
+      isDeleted: data['isDeleted'] ?? false,
+      year: data['year'] ?? (data['receiptDate'] as Timestamp).toDate().year,
+    );
+  }
+}

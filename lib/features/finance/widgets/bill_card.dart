@@ -1,37 +1,34 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:mv_app/features/finance/models/bill_model.dart';
 
 class BillCard extends StatelessWidget {
-  final Map<String, dynamic> billData;
+  final BillModel bill;
+  final VoidCallback onTap;
 
-  const BillCard({super.key, required this.billData});
+  const BillCard({
+    super.key,
+    required this.bill,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final Timestamp timestamp = billData['receiptDate'] ?? Timestamp.now();
-    final DateTime date = timestamp.toDate();
-    final String formattedDate = MaterialLocalizations.of(context).formatShortDate(date);
-
-    String subtitleText = 'Added by: ${billData['addedByUsername']} on $formattedDate';
-    
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      elevation: 4,
       child: ListTile(
-        title: Text(
-          billData['title'] ?? 'No Title',
-          style: const TextStyle(fontWeight: FontWeight.bold),
-        ),
-        subtitle: Text(subtitleText),
+        title: Text(bill.title),
+        subtitle: Text(DateFormat.yMMMd().format(bill.receiptDate)),
         trailing: Text(
-          '₹${(billData['totalAmount'] ?? 0.0).toStringAsFixed(2)}',
+          '₹${bill.totalAmount.toStringAsFixed(2)}',
           style: const TextStyle(
             fontWeight: FontWeight.bold,
             fontSize: 16,
-            color: Colors.green,
           ),
         ),
+        onTap: onTap,
       ),
     );
   }
 }
+

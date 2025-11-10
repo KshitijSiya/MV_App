@@ -1,44 +1,45 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 class AuthService {
-  // Get instance of Firebase Auth
+  // Instance of FirebaseAuth and Firestore
   final FirebaseAuth _firebaseAuth = FirebaseAuth.instance;
+  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
-  // Sign in with email and password
+  // Get current user
+  User? getCurrentUser() {
+    return _firebaseAuth.currentUser;
+  }
+
+  // Sign in with email AND password
   Future<UserCredential> signInWithEmailAndPassword(String email, String password) async {
     try {
-      // Attempt to sign in the user
       UserCredential userCredential = await _firebaseAuth.signInWithEmailAndPassword(
         email: email,
         password: password,
       );
       return userCredential;
     } on FirebaseAuthException catch (e) {
-      // If there's an error, throw a new exception with a user-friendly message
       throw Exception(e.code);
     }
   }
 
-  // Sign up with email and password
-  Future<UserCredential> signUpWithEmailAndPassword(String email, String password, String username) async { // Added username parameter
+  // Sign up with email AND password
+  Future<UserCredential> signUpWithEmailAndPassword(String email, String password, String username) async {
     try {
-      // Create the user in Firebase Authentication
+      // 1. Create the user in Firebase Auth
       UserCredential userCredential = await _firebaseAuth.createUserWithEmailAndPassword(
         email: email,
         password: password,
       );
 
-      // After creating the user, create a new document for the user in the 'users' collection
-      FirebaseFirestore.instance
-          .collection('users')
-          .doc(userCredential.user!.uid)
-          .set({
-            'uid': userCredential.user!.uid,
-            'email': email,
-            'username': username, // Added username field
-            'role': 'Viewer', 
-          });
+      // 2. Create a document for the new user in the 'users' collection
+      await _firestore.collection('users').doc(userCredential.user!.uid).set({
+        'uid': userCredential.user!.uid,
+        'email': email,
+        'username': username,
+        'role': 'Viewer', // Assign the default 'Viewer' role as per the brief
+      });
 
       return userCredential;
     } on FirebaseAuthException catch (e) {
@@ -48,6 +49,6 @@ class AuthService {
 
   // Sign out
   Future<void> signOut() async {
-    await _firebaseAuth.signOut();
+    return await _firebaseAuth.signOut();
   }
 }

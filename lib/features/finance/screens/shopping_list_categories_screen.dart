@@ -1,5 +1,5 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:mv_app/features/finance/models/bill_category_model.dart';
 import 'package:mv_app/features/finance/screens/shopping_list_items_screen.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
 
@@ -8,30 +8,38 @@ class ShoppingListCategoriesScreen extends StatefulWidget {
   const ShoppingListCategoriesScreen({super.key, required this.year});
 
   @override
-  State<ShoppingListCategoriesScreen> createState() => _ShoppingListCategoriesScreenState();
+  State<ShoppingListCategoriesScreen> createState() =>
+      _ShoppingListCategoriesScreenState();
 }
 
-class _ShoppingListCategoriesScreenState extends State<ShoppingListCategoriesScreen> {
+class _ShoppingListCategoriesScreenState
+    extends State<ShoppingListCategoriesScreen> {
   final FinanceService _financeService = FinanceService();
+  final TextEditingController _categoryController = TextEditingController();
 
-  void _showAddCategoryDialog() {
-    final TextEditingController categoryController = TextEditingController();
+  void _addCategoryDialog() {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Add Shopping List'),
+        title: const Text('New Shopping List Category'),
         content: TextField(
-          controller: categoryController,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: "e.g., Ganpati Items"),
+          controller: _categoryController,
+          decoration: const InputDecoration(hintText: "Category Name"),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
           TextButton(
             onPressed: () {
-              if (categoryController.text.isNotEmpty) {
-                _financeService.addShoppingListCategory(categoryController.text.trim(), widget.year);
+              if (_categoryController.text.isNotEmpty) {
+                _financeService.addShoppingListCategory(
+                  year: widget.year,
+                  categoryName: _categoryController.text,
+                );
               }
+              _categoryController.clear();
               Navigator.pop(context);
             },
             child: const Text('Add'),
@@ -47,41 +55,50 @@ class _ShoppingListCategoriesScreenState extends State<ShoppingListCategoriesScr
       appBar: AppBar(
         title: Text('Shopping Lists - ${widget.year}'),
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _showAddCategoryDialog,
-        child: const Icon(Icons.add),
-      ),
-      body: StreamBuilder<QuerySnapshot>(
+      body: StreamBuilder<List<BillCategory>>(
         stream: _financeService.getShoppingListCategoriesStream(widget.year),
         builder: (context, snapshot) {
-          if (snapshot.hasError) return const Center(child: Text('Error loading lists.'));
-          if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-          if (snapshot.data!.docs.isEmpty) return const Center(child: Text('No shopping lists created yet.'));
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return Center(child: Text('Error: ${snapshot.error}'));
+          }
+          if (!snapshot.hasData || snapshot.data!.isEmpty) {
+            return const Center(
+                child: Text('No shopping list categories found.'));
+          }
 
-          return ListView(
-            children: snapshot.data!.docs.map((doc) {
-              return Card(
-                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                child: ListTile(
-                  title: Text(doc['name'], style: const TextStyle(fontWeight: FontWeight.bold)),
-                  trailing: const Icon(Icons.arrow_forward_ios),
-                  onTap: () {
-                     Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => ShoppingListItemsScreen(
-                          categoryId: doc.id,
-                          categoryName: doc['name'],
-                        ),
+          final categories = snapshot.data!;
+
+          return ListView.builder(
+            itemCount: categories.length,
+            itemBuilder: (context, index) {
+              final category = categories[index];
+              return ListTile(
+                title: Text(category.name),
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => ShoppingListItemsScreen(
+                        year: widget.year,
+                        categoryId: category.id,
+                        categoryName: category.name,
                       ),
-                    );
-                  },
-                ),
+                    ),
+                  );
+                },
               );
-            }).toList(),
+            },
           );
         },
+      ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: _addCategoryDialog,
+        child: const Icon(Icons.add),
       ),
     );
   }
 }
+

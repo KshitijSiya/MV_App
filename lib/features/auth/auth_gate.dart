@@ -1,7 +1,9 @@
+// lib/features/auth/auth_gate.dart
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:mv_app/features/auth/screens/login_screen.dart';
-import 'package:mv_app/features/home/screens/home_screen.dart';
+import 'package:mv_app/features/shell/screens/main_shell.dart';
 
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
@@ -9,15 +11,22 @@ class AuthGate extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: StreamBuilder(
-        // Listen to the user's authentication state
+      body: StreamBuilder<User?>(
         stream: FirebaseAuth.instance.authStateChanges(),
         builder: (context, snapshot) {
-          // If the user is logged in
-          if (snapshot.hasData) {
-            return const HomeScreen();
+          
+          // --- CHANGE START ---
+          // Check if the connection is still loading
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
           }
-          // If the user is not logged in
+          // --- CHANGE END ---
+
+          // User is logged in
+          if (snapshot.hasData) {
+            return const MainShell();
+          }
+          // User is NOT logged in
           else {
             return const LoginScreen();
           }

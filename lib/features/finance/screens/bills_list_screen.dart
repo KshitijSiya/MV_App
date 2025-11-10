@@ -1,13 +1,21 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:mv_app/features/finance/models/bill_category_model.dart'; // Added this import
+import 'package:mv_app/features/finance/models/bill_model.dart';
 import 'package:mv_app/features/finance/screens/add_bill_screen.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
 import 'package:mv_app/features/finance/widgets/bill_card.dart';
-
+import 'package:mv_app/features/finance/screens/bill_details_screen.dart';
 class BillsListScreen extends StatefulWidget {
-  final String categoryId;
-  final String categoryName;
-  const BillsListScreen({super.key, required this.categoryId, required this.categoryName});
+  // --- CHANGE STARTS HERE ---
+  // We replaced the three separate fields (year, categoryId, categoryName)
+  // with a single 'category' object. This makes our code cleaner.
+  final BillCategory category;
+
+  const BillsListScreen({
+    super.key,
+    required this.category,
+  });
+  // --- CHANGE ENDS HERE ---
 
   @override
   State<BillsListScreen> createState() => _BillsListScreenState();
@@ -15,40 +23,72 @@ class BillsListScreen extends StatefulWidget {
 
 class _BillsListScreenState extends State<BillsListScreen> {
   final FinanceService _financeService = FinanceService();
+  // We get the current year here now
+  final int _currentYear = DateTime.now().year;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.categoryName),
+        // --- MODIFIED LINE ---
+        // We now get the name from the 'category' object.
+        title: Text(widget.category.name),
+      ),
+      body: StreamBuilder<List<BillModel>>(
+        stream: _financeService.getBillsStream(
+          // --- MODIFIED LINES ---
+          // We pass the year and the category ID from our new variables.
+          year: _currentYear,
+          categoryId: widget.category.id,
+        ),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return Center(child: Text('Error: ${snapshot.error}'));
+          }
+          if (!snapshot.hasData || snapshot.data!.isEmpty) {
+            return const Center(child: Text('No bills found in this category.'));
+          }
+
+          final bills = snapshot.data!;
+
+          return ListView.builder(
+            itemCount: bills.length,
+            itemBuilder: (context, index) {
+              final bill = bills[index];
+              return BillCard(
+                bill: bill,
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => BillDetailsScreen(bill: bill,categoryId: widget.category.id,),
+                    ),
+                  );
+                },
+              );
+            },
+          );
+        },
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: () {
           Navigator.push(
             context,
-            MaterialPageRoute(builder: (_) => AddBillScreen(categoryId: widget.categoryId)),
+            MaterialPageRoute(
+              builder: (context) => AddBillScreen(
+                // --- MODIFIED LINES ---
+                // We pass the required info to the AddBillScreen.
+                year: _currentYear,
+                categoryId: widget.category.id,
+              ),
+            ),
           );
         },
         child: const Icon(Icons.add),
       ),
-      body: StreamBuilder<QuerySnapshot>(
-        stream: _financeService.getBillsStream(widget.categoryId),
-        builder: (context, snapshot) {
-          if (snapshot.hasError) return const Center(child: Text('Something went wrong'));
-          if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-          if (snapshot.data!.docs.isEmpty) return const Center(child: Text('No bills added to this category yet.'));
-
-          final bills = snapshot.data!.docs;
-          return ListView.builder(
-            itemCount: bills.length,
-            itemBuilder: (context, index) {
-              final billData = bills[index].data() as Map<String, dynamic>;
-              return BillCard(billData: billData);
-            },
-          );
-        },
-      ),
     );
   }
 }
-

@@ -1,14 +1,15 @@
 // lib/features/finance/screens/bill_details_screen.dart
+// --- WITH 'use_build_context_synchronously' FIXES ---
 
-import 'package.flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:mv_app/features/finance/models/bill_model.dart';
-import 'package:mv_app/features/finance/screens/edit_bill_screen.dart'; // We'll need this for the Edit button
+import 'package:mv_app/features/finance/screens/edit_bill_screen.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
 
 class BillDetailsScreen extends StatelessWidget {
   final BillModel bill;
-  final String categoryId; // We need this to know "where" the bill is
+  final String categoryId;
 
   const BillDetailsScreen({
     super.key,
@@ -16,7 +17,6 @@ class BillDetailsScreen extends StatelessWidget {
     required this.categoryId,
   });
 
-  // --- Helper for the 3-dot menu ---
   void _onMenuSelected(String value, BuildContext context) {
     switch (value) {
       case 'edit':
@@ -24,7 +24,7 @@ class BillDetailsScreen extends StatelessWidget {
           MaterialPageRoute(
             builder: (context) => EditBillScreen(
               bill: bill,
-              categoryId: categoryId,
+              categoryId: categoryId, // This is correct
             ),
           ),
         );
@@ -35,7 +35,6 @@ class BillDetailsScreen extends StatelessWidget {
     }
   }
 
-  // --- Helper for deleting ---
   Future<void> _showDeleteConfirmDialog(BuildContext context) async {
     showDialog(
       context: context,
@@ -59,14 +58,18 @@ class BillDetailsScreen extends StatelessWidget {
                   categoryId: categoryId,
                   billId: bill.id,
                 );
-                // Pop the dialog
-                Navigator.of(ctx).pop();
-                // Pop the details screen
-                Navigator.of(context).pop();
+
+                // --- FIXES FOR BUILD CONTEXT WARNINGS ---
+                if (!ctx.mounted) return;
+                Navigator.of(ctx).pop(); // Pop the dialog
+
+                if (!context.mounted) return;
+                Navigator.of(context).pop(); // Pop the details screen
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('Bill deleted.')),
                 );
               } catch (e) {
+                if (!ctx.mounted) return;
                 Navigator.of(ctx).pop();
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(content: Text('Error deleting bill: $e')),
@@ -81,6 +84,8 @@ class BillDetailsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // ... The rest of your build method (which is correct) ...
+    // (Pasting the rest of the file for completeness)
     return Scaffold(
       appBar: AppBar(
         title: Text(bill.title),
@@ -105,7 +110,6 @@ class BillDetailsScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // --- Bill Details ---
             ListTile(
               leading: const Icon(Icons.calendar_today, color: Colors.blue),
               title: Text(DateFormat.yMMMd().format(bill.receiptDate)),
@@ -130,8 +134,6 @@ class BillDetailsScreen extends StatelessWidget {
                 isThreeLine: true,
               ),
             const Divider(height: 32),
-
-            // --- NEW: RECEIPT IMAGE SECTION ---
             const Text(
               'Receipt',
               style: TextStyle(
@@ -140,8 +142,6 @@ class BillDetailsScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
-
-            // Check if the URL is null or empty
             (bill.imageUrl != null && bill.imageUrl!.isNotEmpty)
                 ? ClipRRect(
                     borderRadius: BorderRadius.circular(12),
@@ -149,7 +149,6 @@ class BillDetailsScreen extends StatelessWidget {
                       bill.imageUrl!,
                       fit: BoxFit.cover,
                       width: double.infinity,
-                      // Show a loading indicator while the image is fetching
                       loadingBuilder: (context, child, loadingProgress) {
                         if (loadingProgress == null) return child;
                         return Container(
@@ -163,7 +162,6 @@ class BillDetailsScreen extends StatelessWidget {
                           ),
                         );
                       },
-                      // Show an error icon if the image fails to load
                       errorBuilder: (context, error, stackTrace) {
                         return Container(
                           height: 200,
@@ -188,9 +186,7 @@ class BillDetailsScreen extends StatelessWidget {
                       },
                     ),
                   )
-                :
-                // This is the widget to show if NO image was uploaded
-                Container(
+                : Container(
                     height: 100,
                     width: double.infinity,
                     decoration: BoxDecoration(
@@ -205,7 +201,6 @@ class BillDetailsScreen extends StatelessWidget {
                       ),
                     ),
                   ),
-            // --- END OF NEW SECTION ---
           ],
         ),
       ),

@@ -29,6 +29,8 @@ class FinanceService {
         .collection('bill_categories')
         .doc(categoryId)
         .collection('bills')
+        .where('year', isEqualTo: year)
+        .where('isDeleted', isEqualTo: false)
         .orderBy('receiptDate', descending: true)
         .snapshots()
         .map((snapshot) {
@@ -69,10 +71,18 @@ class FinanceService {
         .set(fund.toMap());
   }
 
+  Future<void> deleteFund(String fundId) async {
+    await _firestore
+        .collection('funds')
+        .doc(fundId)
+        .update({'isDeleted': true});
+  }
+
   Stream<List<FundModel>> getFundsStream(int year) {
     return _firestore
         .collection('funds')
         .where('year', isEqualTo: year)
+        .where('isDeleted', isEqualTo: false)
         .orderBy('dateReceived', descending: true)
         .snapshots()
         .map((snapshot) {
@@ -104,6 +114,7 @@ class FinanceService {
     await _firestore.collection('bill_categories').add({
       'name': categoryName,
       'year': year,
+      'isDeleted': false,
     });
   }
 
@@ -111,6 +122,7 @@ class FinanceService {
     return _firestore
         .collection('bill_categories')
         .where('year', isEqualTo: year)
+        .where('isDeleted', isEqualTo: false)
         .snapshots()
         .map((snapshot) {
       return snapshot.docs.map((doc) {
@@ -120,6 +132,39 @@ class FinanceService {
     });
   }
 
+  Future<void> updateBillCategory({
+    required String categoryId,
+    required String newName,
+  }) async {
+    await _firestore
+        .collection('bill_categories')
+        .doc(categoryId)
+        .update({'name': newName});
+  }
+
+  Future<void> deleteBillCategory(String categoryId) async {
+    // 1. Get a reference to the category doc
+    final categoryRef =
+        _firestore.collection('bill_categories').doc(categoryId);
+
+    // 2. Get a reference to all bills inside that category
+    final billsSnapshot =
+        await categoryRef.collection('bills').where('isDeleted', isEqualTo: false).get();
+
+    // 3. Create a new batch write
+    WriteBatch batch = _firestore.batch();
+
+    // 4. Mark the category itself as deleted
+    batch.update(categoryRef, {'isDeleted': true});
+
+    // 5. Loop through all bills and mark them as deleted too
+    for (var doc in billsSnapshot.docs) {
+      batch.update(doc.reference, {'isDeleted': true});
+    }
+
+    // 6. Commit all changes at once (atomically)
+    await batch.commit();
+  }
 
   // Shopping List Methods
   Future<void> addShoppingListItem({

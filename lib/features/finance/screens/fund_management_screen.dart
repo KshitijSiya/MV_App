@@ -1,4 +1,5 @@
 // lib/features/finance/screens/fund_management_screen.dart
+// --- THIS IS THE FULL, UPDATED FILE ---
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -19,95 +20,129 @@ class _FundManagementScreenState extends State<FundManagementScreen> {
   final AuthService _authService = AuthService();
   final int _currentYear = DateTime.now().year;
 
-  // Form controllers for the "Add Fund" dialog
-  final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController();
-  final _amountController = TextEditingController();
-  DateTime? _selectedDate;
+  // Dialog for adding a new fund
+  Future<void> _showAddFundDialog() async {
+    // Variables are now defined INSIDE the dialog
+    final formKey = GlobalKey<FormState>();
+    final amountController = TextEditingController();
+    DateTime selectedDate = DateTime.now();
+    bool isLoading = false;
 
-  // --- Show Add Fund Dialog ---
-  void _showAddFundDialog() {
-    // Reset fields for the dialog
-    _nameController.clear();
-    _amountController.clear();
-    _selectedDate = DateTime.now();
+    // Date picker helper inside the dialog
+    void selectDate(BuildContext context, StateSetter setDialogState) async {
+      final DateTime? picked = await showDatePicker(
+        context: context,
+        initialDate: selectedDate,
+        firstDate: DateTime(2000),
+        lastDate: DateTime(2101),
+      );
+      if (picked != null && picked != selectedDate) {
+        setDialogState(() {
+          selectedDate = picked;
+        });
+      }
+    }
 
     showDialog(
       context: context,
       builder: (ctx) {
-        // Use a StatefulBuilder to allow the dialog's date to update
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              title: const Text('Add Fund'),
+              title: const Text('Add New Fund'),
               content: Form(
-                key: _formKey,
+                key: formKey,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // Received From Field
                     TextFormField(
-                      controller: _nameController,
-                      decoration: const InputDecoration(labelText: 'Received From'),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'Please enter a name.';
-                        }
-                        return null;
-                      },
-                    ),
-                    // Amount Field
-                    TextFormField(
-                      controller: _amountController,
-                      decoration: const InputDecoration(labelText: 'Amount (₹)'),
-                      keyboardType: TextInputType.number,
-                      validator: (value) {
-                        if (value == null || double.tryParse(value) == null) {
-                          return 'Please enter a valid amount.';
-                        }
-                        return null;
-                      },
-                    ),
-                    // Date Picker
-                    Padding(
-                      padding: const EdgeInsets.only(top: 16.0),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Date: ${DateFormat.yMd().format(_selectedDate!)}',
-                            ),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.calendar_today),
-                            onPressed: () async {
-                              final pickedDate = await showDatePicker(
-                                context: context,
-                                initialDate: _selectedDate!,
-                                firstDate: DateTime(_currentYear),
-                                lastDate: DateTime.now(),
-                              );
-                              if (pickedDate != null) {
-                                setDialogState(() {
-                                  _selectedDate = pickedDate;
-                                });
-                              }
-                            },
-                          ),
-                        ],
+                      controller: amountController,
+                      decoration: const InputDecoration(
+                        labelText: 'Amount (₹)',
+                        prefixText: '₹ ',
                       ),
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      validator: (value) {
+                        if (value == null || value.isEmpty) {
+                          return 'Please enter an amount';
+                        }
+                        if (double.tryParse(value) == null) {
+                          return 'Please enter a valid number';
+                        }
+                        return null;
+                      },
+                    ),
+                    // "Received From" field is removed
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Date: ${DateFormat('dd/MM/yyyy').format(selectedDate)}',
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.calendar_month),
+                          onPressed: () => selectDate(context, setDialogState),
+                        ),
+                      ],
                     ),
                   ],
                 ),
               ),
               actions: [
                 TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
+                  onPressed: isLoading ? null : () => Navigator.of(ctx).pop(),
                   child: const Text('Cancel'),
                 ),
-                ElevatedButton(
-                  onPressed: () => _submitFund(ctx),
-                  child: const Text('Save'),
+                TextButton(
+                  onPressed: isLoading
+                      ? null
+                      : () async {
+                          if (formKey.currentState!.validate()) {
+                            // Get current user
+                            final currentUser = _authService.getCurrentUser();
+                            if (currentUser == null) {
+                              if (mounted) {
+                                Navigator.of(ctx).pop();
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                      content: Text('Error: Not logged in.')),
+                                );
+                              }
+                              return;
+                            }
+
+                            // Set loading state
+                            setDialogState(() {
+                              isLoading = true;
+                            });
+
+                            // Create new fund model
+                            final newFund = FundModel(
+                              id: const Uuid().v4(),
+                              amount:
+                                  double.tryParse(amountController.text) ?? 0.0,
+                              dateReceived: selectedDate,
+                              year: selectedDate.year,
+                              createdBy: currentUser.uid, // Fixed
+                            );
+                            await _financeService.addFund(fund: newFund);
+
+                            // Pop dialog
+                            if (ctx.mounted) {
+                              Navigator.of(ctx).pop();
+                            }
+                          }
+                        },
+                  child: isLoading
+                      ? const SizedBox(
+                          height: 20,
+                          width: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Save'),
                 ),
               ],
             );
@@ -117,46 +152,44 @@ class _FundManagementScreenState extends State<FundManagementScreen> {
     );
   }
 
-  // --- Submit Fund Logic ---
-  void _submitFund(BuildContext dialogContext) async {
-    if (_formKey.currentState!.validate()) {
-      final currentUser = _authService.getCurrentUser();
-      if (currentUser == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Error: Not logged in.')),
-        );
-        return;
-      }
+  // Dialog for confirming deletion
+  Future<void> _showDeleteConfirmDialog(FundModel fund) async {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Are you sure?'),
+        content: Text(
+            'Do you want to delete the fund of ₹${fund.amount.toStringAsFixed(2)}?'),
+        actions: [
+          TextButton(
+            child: const Text('No'),
+            onPressed: () {
+              Navigator.of(ctx).pop();
+            },
+          ),
+          TextButton(
+            child: const Text('Yes, Delete'),
+            onPressed: () async {
+              try {
+                await _financeService.deleteFund(fund.id);
 
-      final newFund = FundModel(
-        id: const Uuid().v4(),
-        receivedFrom: _nameController.text,
-        amount: double.parse(_amountController.text),
-        dateReceived: _selectedDate!,
-        createdBy: currentUser.uid,
-        year: _currentYear,
-      );
-
-      try {
-        await _financeService.addFund(fund: newFund);
-        if (dialogContext.mounted) {
-          Navigator.of(dialogContext).pop(); // Close the dialog
-        }
-      } catch (e) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed to save fund: $e')),
-          );
-        }
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    _amountController.dispose();
-    super.dispose();
+                if (!ctx.mounted) return;
+                Navigator.of(ctx).pop();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Fund deleted.')),
+                );
+              } catch (e) {
+                if (!ctx.mounted) return;
+                Navigator.of(ctx).pop();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Error deleting fund: $e')),
+                );
+              }
+            },
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -168,16 +201,15 @@ class _FundManagementScreenState extends State<FundManagementScreen> {
       body: StreamBuilder<List<FundModel>>(
         stream: _financeService.getFundsStream(_currentYear),
         builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            print('!!! FUND_MANAGEMENT_SCREEN ERROR: ${snapshot.error}');
+            return Center(child: Text('Error loading funds: ${snapshot.error}'));
+          }
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
-          if (snapshot.hasError) {
-            return Center(child: Text('Error: ${snapshot.error}'));
-          }
           if (!snapshot.hasData || snapshot.data!.isEmpty) {
-            return const Center(
-              child: Text('No funds received yet. Tap "+" to add one.'),
-            );
+            return const Center(child: Text('No funds added for this year.'));
           }
 
           final funds = snapshot.data!;
@@ -187,16 +219,23 @@ class _FundManagementScreenState extends State<FundManagementScreen> {
             itemBuilder: (context, index) {
               final fund = funds[index];
               return ListTile(
-                title: Text(fund.receivedFrom),
+                // --- MODIFIED ---
+                title: Text('₹${fund.amount.toStringAsFixed(0)}'),
                 subtitle: Text(DateFormat.yMMMMd().format(fund.dateReceived)),
-                trailing: Text(
-                  '₹${fund.amount.toStringAsFixed(0)}',
-                  style: const TextStyle(
-                    color: Colors.green,
-                    fontWeight: FontWeight.bold,
-                  ),
+                // --- MODIFIED: Replaced Row with PopupMenuButton ---
+                trailing: PopupMenuButton<String>(
+                  onSelected: (value) {
+                    if (value == 'delete') {
+                      _showDeleteConfirmDialog(fund);
+                    }
+                  },
+                  itemBuilder: (BuildContext context) => [
+                    const PopupMenuItem(
+                      value: 'delete',
+                      child: Text('Delete'),
+                    ),
+                  ],
                 ),
-                // TODO: Add onTap for Edit/Delete
               );
             },
           );

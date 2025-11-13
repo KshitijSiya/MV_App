@@ -1,3 +1,6 @@
+// lib/features/finance/screens/finance_home_screen.dart
+// --- THIS IS THE FULL, UPDATED FILE ---
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:mv_app/features/finance/models/bill_category_model.dart';
@@ -53,20 +56,21 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
     );
   }
 
-  Widget _buildSummaryColumn(String amount, String label, {bool isBalance = false}) {
+  Widget _buildSummaryColumn(String amount, String label,
+      {bool isBalance = false}) {
     // Make balance green or red
-    Color amountColor = isBalance 
-      ? (double.tryParse(amount.replaceAll(RegExp(r'[₹,]'), '')) ?? 0) >= 0 
-        ? Colors.green
-        : Colors.red
-      : Colors.black;
+    Color amountColor = isBalance
+        ? (double.tryParse(amount.replaceAll(RegExp(r'[₹,]'), '')) ?? 0) >= 0
+            ? Colors.green
+            : Colors.red
+        : Colors.black;
 
     return Column(
       children: [
         Text(
           amount,
           style: TextStyle(
-            fontSize: 18, 
+            fontSize: 18,
             fontWeight: FontWeight.bold,
             color: amountColor,
           ),
@@ -77,10 +81,140 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
     );
   }
 
+  // --- Dialog for ADDING a new category ---
+  void _showAddCategoryDialog() {
+    final TextEditingController nameController = TextEditingController();
+    bool _isLoading = false; // For the loading state
+
+    showDialog(
+      context: context,
+      // Use StatefulBuilder to manage the dialog's own state
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('New Festival/Category'),
+              content: TextField(
+                controller: nameController,
+                decoration: const InputDecoration(labelText: 'Category Name'),
+                autofocus: true,
+              ),
+              actions: [
+                TextButton(
+                  // Disable button while loading
+                  onPressed: _isLoading ? null : () => Navigator.of(ctx).pop(),
+                  child: const Text('Cancel'),
+                ),
+                TextButton(
+                  // Show loading spinner or text
+                  onPressed: _isLoading
+                      ? null
+                      : () async {
+                          if (nameController.text.isNotEmpty) {
+                            // 1. Set loading state
+                            setDialogState(() {
+                              _isLoading = true;
+                            });
+
+                            // 2. Do the work
+                            await _financeService.addBillCategory(
+                              year: _currentYear,
+                              categoryName: nameController.text,
+                            );
+
+                            // 3. Pop the dialog (check if mounted)
+                            if (ctx.mounted) {
+                              Navigator.of(ctx).pop();
+                            }
+                          }
+                        },
+                  child: _isLoading
+                      ? const SizedBox(
+                          height: 20,
+                          width: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Save'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  // --- Dialog for EDITING an existing category ---
+  void _showEditCategoryDialog(BillCategory category) {
+    final TextEditingController nameController =
+        TextEditingController(text: category.name);
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          title: const Text('Edit Category'),
+          content: TextField(
+            controller: nameController,
+            decoration: const InputDecoration(labelText: 'Category Name'),
+            autofocus: true,
+          ),
+          actions: [
+            TextButton(
+              child: const Text('Cancel'),
+              onPressed: () => Navigator.of(ctx).pop(),
+            ),
+            TextButton(
+              child: const Text('Update'),
+              onPressed: () async {
+                if (nameController.text.isNotEmpty) {
+                  await _financeService.updateBillCategory(
+                    categoryId: category.id,
+                    newName: nameController.text,
+                  );
+                  Navigator.of(ctx).pop();
+                }
+              },
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  // --- Dialog for DELETING a category ---
+  void _showDeleteCategoryDialog(BillCategory category) {
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          title: const Text('Are you sure?'),
+          content: Text(
+              'Do you want to delete the category "${category.name}"? This will not delete its bills, just hide the category.'),
+          actions: [
+            TextButton(
+              child: const Text('No'),
+              onPressed: () => Navigator.of(ctx).pop(),
+            ),
+            TextButton(
+              child: const Text('Yes, Delete'),
+              onPressed: () async {
+                await _financeService.deleteBillCategory(category.id);
+                Navigator.of(ctx).pop();
+              },
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        // --- FIX 1: ADDED THIS LINE TO REMOVE THE ICON ---
+        automaticallyImplyLeading: false,
+        // --- END FIX 1 ---
         title: Text('Finance Overview $_currentYear'),
         actions: [
           IconButton(
@@ -98,6 +232,7 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
             stream: _financeService.getFundsStream(_currentYear),
             builder: (context, fundSnapshot) {
               if (fundSnapshot.hasError) {
+                print('!!! FUNDS STREAM ERROR: ${fundSnapshot.error}');
                 return const Center(child: Text('Error loading funds'));
               }
 
@@ -110,6 +245,7 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
                 stream: _financeService.getAllBillsStream(_currentYear),
                 builder: (context, billSnapshot) {
                   if (billSnapshot.hasError) {
+                    print('!!! ALL BILLS STREAM ERROR: ${billSnapshot.error}');
                     return const Center(
                         child: Text(
                             'Error loading bills. Check Firebase index.'));
@@ -149,6 +285,7 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
               stream: _financeService.getBillCategoriesStream(_currentYear),
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
+                  print('!!! CATEGORIES STREAM ERROR: ${snapshot.error}');
                   return Center(child: Text('Error: ${snapshot.error}'));
                 }
                 if (snapshot.connectionState == ConnectionState.waiting) {
@@ -165,30 +302,73 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
                   itemCount: categories.length,
                   itemBuilder: (context, index) {
                     final category = categories[index];
+
+                    // --- FIX 2: REPLACED ListTile WITH Stack/ListTile ---
                     return Card(
                       margin: const EdgeInsets.symmetric(
                           horizontal: 16, vertical: 4),
-                      child: ListTile(
-                        title: Text(category.name),
-                        trailing: const Icon(Icons.arrow_forward_ios),
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => BillsListScreen(
-                                category: category,
-                              ),
+                      child: Stack(
+                        children: [
+                          // We add padding to the ListTile so the title doesn't go under the button
+                          Padding(
+                            padding:
+                                const EdgeInsets.only(right: 40.0), // Space for the button
+                            child: ListTile(
+                              title: Text(category.name),
+                              // Removed the trailing arrow icon
+                              onTap: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (context) => BillsListScreen(
+                                      category: category,
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
-                          );
-                        },
+                          ),
+                          Positioned(
+                            top: 0,
+                            right: 0,
+                            child: PopupMenuButton<String>(
+                              icon: const Icon(Icons.more_vert,
+                                  color: Colors.grey),
+                              onSelected: (value) {
+                                if (value == 'edit') {
+                                  _showEditCategoryDialog(category);
+                                } else if (value == 'delete') {
+                                  _showDeleteCategoryDialog(category);
+                                }
+                              },
+                              itemBuilder: (BuildContext context) => [
+                                const PopupMenuItem(
+                                  value: 'edit',
+                                  child: Text('Edit'),
+                                ),
+                                const PopupMenuItem(
+                                  value: 'delete',
+                                  child: Text('Delete'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                     );
+                    // --- END FIX 2 ---
                   },
                 );
               },
             ),
           ),
         ],
+      ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () {
+          _showAddCategoryDialog();
+        },
+        child: const Icon(Icons.add),
       ),
     );
   }

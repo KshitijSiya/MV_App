@@ -283,7 +283,7 @@ class _EditBillScreenState extends State<EditBillScreen> {
                       children: [
                         Expanded(
                           child: Text(
-                            'Date: ${DateFormat.yMd().format(_selectedDate)}',
+                            'Date: ${DateFormat('dd/MM/yyyy').format(_selectedDate)}',
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
                         ),

@@ -220,8 +220,7 @@ class _AddBillScreenState extends State<AddBillScreen> {
                       children: [
                         Expanded(
                           child: Text(
-                            'Date: ${DateFormat.yMd().format(_selectedDate)}',
-                            style: Theme.of(context).textTheme.titleMedium,
+                            'Date: ${DateFormat('dd/MM/yyyy').format(_selectedDate)}',                            style: Theme.of(context).textTheme.titleMedium,
                           ),
                         ),
                         IconButton(

@@ -10,6 +10,8 @@ class BillModel {
   final String? imageUrl; // Can be null if no image is uploaded
   final bool isDeleted;
   final int year;
+  final String? receiptUrl;
+  final String? storagePath;
 
   BillModel({
     required this.id,
@@ -21,6 +23,8 @@ class BillModel {
     this.imageUrl,
     this.isDeleted = false,
     required this.year,
+    this.receiptUrl,
+    this.storagePath,
   });
 
   // Convert a BillModel into a Map
@@ -35,6 +39,8 @@ class BillModel {
       'imageUrl': imageUrl,
       'isDeleted': isDeleted,
       'year': year,
+      'receiptUrl': receiptUrl,
+      'storagePath': storagePath,
     };
   }
 
@@ -51,6 +57,8 @@ class BillModel {
       imageUrl: data['imageUrl'],
       isDeleted: data['isDeleted'] ?? false,
       year: data['year'] ?? (data['receiptDate'] as Timestamp).toDate().year,
+      receiptUrl: data['receiptUrl'],
+      storagePath: data['storagePath'],
     );
   }
 }

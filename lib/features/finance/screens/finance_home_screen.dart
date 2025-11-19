@@ -24,7 +24,7 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
       NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
 
   // Helper widget to build the summary card
-  Widget _buildSummaryCard(double totalFunds, double totalSpent) {
+  Widget _buildSummaryCard(BuildContext context, double totalFunds, double totalSpent) {
     final double balance = totalFunds - totalSpent;
 
     return InkWell(
@@ -44,11 +44,11 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
               _buildSummaryColumn(
-                  _currencyFormat.format(totalFunds), 'Total Funds'),
+                  context, _currencyFormat.format(totalFunds), 'Total Funds'),
               _buildSummaryColumn(
-                  _currencyFormat.format(totalSpent), 'Spent'),
+                  context, _currencyFormat.format(totalSpent), 'Spent'),
               _buildSummaryColumn(
-                  _currencyFormat.format(balance), 'Balance', isBalance: true),
+                  context, _currencyFormat.format(balance), 'Balance', isBalance: true),
             ],
           ),
         ),
@@ -56,14 +56,20 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
     );
   }
 
-  Widget _buildSummaryColumn(String amount, String label,
+  Widget _buildSummaryColumn(BuildContext context, String amount, String label,
       {bool isBalance = false}) {
-    // Make balance green or red
-    Color amountColor = isBalance
-        ? (double.tryParse(amount.replaceAll(RegExp(r'[₹,]'), '')) ?? 0) >= 0
-            ? Colors.green
-            : Colors.red
-        : Colors.black;
+    final theme = Theme.of(context);
+    
+    // Use theme-aware colors. 'onSurface' is black in light mode and white in dark mode.
+    Color amountColor;
+
+    if (isBalance) {
+      final double balanceValue =
+          double.tryParse(amount.replaceAll(RegExp(r'[₹,]'), '')) ?? 0;
+      amountColor = balanceValue >= 0 ? Colors.green : Colors.red;
+    } else {
+      amountColor = theme.colorScheme.onSurface; // This fixes the black text
+    }
 
     return Column(
       children: [
@@ -76,7 +82,11 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
           ),
         ),
         const SizedBox(height: 4),
-        Text(label),
+        Text(
+          label,
+          // Use the secondary text color from the theme
+          style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+        ),
       ],
     );
   }
@@ -84,7 +94,7 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
   // --- Dialog for ADDING a new category ---
   void _showAddCategoryDialog() {
     final TextEditingController nameController = TextEditingController();
-    bool _isLoading = false; // For the loading state
+    bool isLoading = false; // For the loading state
 
     showDialog(
       context: context,
@@ -102,18 +112,18 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
               actions: [
                 TextButton(
                   // Disable button while loading
-                  onPressed: _isLoading ? null : () => Navigator.of(ctx).pop(),
+                  onPressed: isLoading ? null : () => Navigator.of(ctx).pop(),
                   child: const Text('Cancel'),
                 ),
                 TextButton(
                   // Show loading spinner or text
-                  onPressed: _isLoading
+                  onPressed: isLoading
                       ? null
                       : () async {
                           if (nameController.text.isNotEmpty) {
                             // 1. Set loading state
                             setDialogState(() {
-                              _isLoading = true;
+                              isLoading = true;
                             });
 
                             // 2. Do the work
@@ -128,7 +138,7 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
                             }
                           }
                         },
-                  child: _isLoading
+                  child: isLoading
                       ? const SizedBox(
                           height: 20,
                           width: 20,
@@ -144,90 +154,19 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
     );
   }
 
-  // --- Dialog for EDITING an existing category ---
-  void _showEditCategoryDialog(BillCategory category) {
-    final TextEditingController nameController =
-        TextEditingController(text: category.name);
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          title: const Text('Edit Category'),
-          content: TextField(
-            controller: nameController,
-            decoration: const InputDecoration(labelText: 'Category Name'),
-            autofocus: true,
-          ),
-          actions: [
-            TextButton(
-              child: const Text('Cancel'),
-              onPressed: () => Navigator.of(ctx).pop(),
-            ),
-            TextButton(
-              child: const Text('Update'),
-              onPressed: () async {
-                if (nameController.text.isNotEmpty) {
-                  await _financeService.updateBillCategory(
-                    categoryId: category.id,
-                    newName: nameController.text,
-                  );
-                  Navigator.of(ctx).pop();
-                }
-              },
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  // --- Dialog for DELETING a category ---
-  void _showDeleteCategoryDialog(BillCategory category) {
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          title: const Text('Are you sure?'),
-          content: Text(
-              'Do you want to delete the category "${category.name}"? This will not delete its bills, just hide the category.'),
-          actions: [
-            TextButton(
-              child: const Text('No'),
-              onPressed: () => Navigator.of(ctx).pop(),
-            ),
-            TextButton(
-              child: const Text('Yes, Delete'),
-              onPressed: () async {
-                await _financeService.deleteBillCategory(category.id);
-                Navigator.of(ctx).pop();
-              },
-            ),
-          ],
-        );
-      },
-    );
-  }
+  // NOTE: Edit and Delete dialogs have been removed from this file.
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        // --- FIX 1: ADDED THIS LINE TO REMOVE THE ICON ---
+        // This line removes the stray icon
         automaticallyImplyLeading: false,
-        // --- END FIX 1 ---
         title: Text('Finance Overview $_currentYear'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.archive_outlined),
-            onPressed: () {
-              // TODO: Implement navigation to archive years
-            },
-          ),
-        ],
       ),
       body: Column(
         children: [
-          // 1. Summary Card - Now with real data!
+          // 1. Summary Card
           StreamBuilder<List<FundModel>>(
             stream: _financeService.getFundsStream(_currentYear),
             builder: (context, fundSnapshot) {
@@ -236,11 +175,9 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
                 return const Center(child: Text('Error loading funds'));
               }
 
-              // Calculate Total Funds
               final double totalFunds = (fundSnapshot.data ?? [])
                   .fold(0.0, (sum, item) => sum + item.amount);
 
-              // Now, get Total Expenses
               return StreamBuilder<List<BillModel>>(
                 stream: _financeService.getAllBillsStream(_currentYear),
                 builder: (context, billSnapshot) {
@@ -251,18 +188,15 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
                             'Error loading bills. Check Firebase index.'));
                   }
 
-                  // Calculate Total Spent
                   final double totalSpent = (billSnapshot.data ?? [])
                       .fold(0.0, (sum, item) => sum + item.totalAmount);
 
-                  // Show loading state on the card itself
                   if (fundSnapshot.connectionState == ConnectionState.waiting ||
                       billSnapshot.connectionState == ConnectionState.waiting) {
-                    return _buildSummaryCard(0, 0); // Show 0s while loading
+                    return _buildSummaryCard(context, 0, 0); // Show 0s while loading
                   }
 
-                  // Return the final, fully-calculated card
-                  return _buildSummaryCard(totalFunds, totalSpent);
+                  return _buildSummaryCard(context, totalFunds, totalSpent);
                 },
               );
             },
@@ -303,60 +237,29 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
                   itemBuilder: (context, index) {
                     final category = categories[index];
 
-                    // --- FIX 2: REPLACED ListTile WITH Stack/ListTile ---
+                    // --- 
+                    // FIX: Reverted to a simple Card + ListTile.
+                    // The Stack, Positioned, and PopupMenuButton are GONE.
+                    // ---
                     return Card(
                       margin: const EdgeInsets.symmetric(
                           horizontal: 16, vertical: 4),
-                      child: Stack(
-                        children: [
-                          // We add padding to the ListTile so the title doesn't go under the button
-                          Padding(
-                            padding:
-                                const EdgeInsets.only(right: 40.0), // Space for the button
-                            child: ListTile(
-                              title: Text(category.name),
-                              // Removed the trailing arrow icon
-                              onTap: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (context) => BillsListScreen(
-                                      category: category,
-                                    ),
-                                  ),
-                                );
-                              },
+                      child: ListTile(
+                        title: Text(category.name),
+                        trailing: const Icon(Icons.chevron_right), // Simple arrow
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => BillsListScreen(
+                                category: category,
+                              ),
                             ),
-                          ),
-                          Positioned(
-                            top: 0,
-                            right: 0,
-                            child: PopupMenuButton<String>(
-                              icon: const Icon(Icons.more_vert,
-                                  color: Colors.grey),
-                              onSelected: (value) {
-                                if (value == 'edit') {
-                                  _showEditCategoryDialog(category);
-                                } else if (value == 'delete') {
-                                  _showDeleteCategoryDialog(category);
-                                }
-                              },
-                              itemBuilder: (BuildContext context) => [
-                                const PopupMenuItem(
-                                  value: 'edit',
-                                  child: Text('Edit'),
-                                ),
-                                const PopupMenuItem(
-                                  value: 'delete',
-                                  child: Text('Delete'),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
+                          );
+                        },
                       ),
                     );
-                    // --- END FIX 2 ---
+                    // --- END OF FIX ---
                   },
                 );
               },

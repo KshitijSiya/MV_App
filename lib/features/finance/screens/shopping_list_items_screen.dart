@@ -98,7 +98,6 @@ class _ShoppingListItemsScreenState extends State<ShoppingListItemsScreen> {
                 leading: Checkbox(
                   value: item.isPurchased,
                   onChanged: (bool? value) {
-                    // TODO: Implement update functionality for isPurchased
                   },
                 ),
                 trailing: IconButton(

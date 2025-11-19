@@ -1,21 +1,18 @@
+// lib/features/finance/screens/bills_list_screen.dart
+// --- THIS IS THE FINAL, CLEANED FILE ---
+
 import 'package:flutter/material.dart';
-import 'package:mv_app/features/finance/models/bill_category_model.dart'; // Added this import
+import 'package:intl/intl.dart';
+import 'package:mv_app/features/finance/models/bill_category_model.dart';
 import 'package:mv_app/features/finance/models/bill_model.dart';
 import 'package:mv_app/features/finance/screens/add_bill_screen.dart';
+import 'package:mv_app/features/finance/screens/bill_details_screen.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
 import 'package:mv_app/features/finance/widgets/bill_card.dart';
-import 'package:mv_app/features/finance/screens/bill_details_screen.dart';
-class BillsListScreen extends StatefulWidget {
-  // --- CHANGE STARTS HERE ---
-  // We replaced the three separate fields (year, categoryId, categoryName)
-  // with a single 'category' object. This makes our code cleaner.
-  final BillCategory category;
 
-  const BillsListScreen({
-    super.key,
-    required this.category,
-  });
-  // --- CHANGE ENDS HERE ---
+class BillsListScreen extends StatefulWidget {
+  final BillCategory category;
+  const BillsListScreen({super.key, required this.category});
 
   @override
   State<BillsListScreen> createState() => _BillsListScreenState();
@@ -23,66 +20,196 @@ class BillsListScreen extends StatefulWidget {
 
 class _BillsListScreenState extends State<BillsListScreen> {
   final FinanceService _financeService = FinanceService();
-  // We get the current year here now
-  final int _currentYear = DateTime.now().year;
+  final NumberFormat _currencyFormat =
+      NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
+
+  // --- Dialog for EDITING an existing category ---
+  void _showEditCategoryDialog(BillCategory category) {
+    final TextEditingController nameController =
+        TextEditingController(text: category.name);
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          title: const Text('Edit Category'),
+          content: TextField(
+            controller: nameController,
+            decoration: const InputDecoration(labelText: 'Category Name'),
+            autofocus: true,
+          ),
+          actions: [
+            TextButton(
+              child: const Text('Cancel'),
+              onPressed: () => Navigator.of(ctx).pop(),
+            ),
+            TextButton(
+              child: const Text('Update'),
+              onPressed: () async {
+                if (nameController.text.isNotEmpty) {
+                  await _financeService.updateBillCategory(
+                    categoryId: category.id,
+                    newName: nameController.text,
+                  );
+                  // Pop the dialog
+                  if (ctx.mounted) {
+                    Navigator.of(ctx).pop();
+                  }
+                  // Pop the BillsListScreen to go back to home
+                  // FIX: Use 'mounted' (from the State) not 'context.mounted'
+                  if (mounted) {
+                    Navigator.of(context).pop();
+                  }
+                }
+              },
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  // --- Dialog for DELETING a category ---
+  void _showDeleteCategoryDialog(BillCategory category) {
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          title: const Text('Are you sure?'),
+          content: Text(
+              'Do you want to delete the category "${category.name}"? This will not delete its bills, just hide the category.'),
+          actions: [
+            TextButton(
+              child: const Text('No'),
+              onPressed: () => Navigator.of(ctx).pop(),
+            ),
+            TextButton(
+              child: const Text('Yes, Delete'),
+              onPressed: () async {
+                await _financeService.deleteBillCategory(category.id);
+                // Pop the dialog
+                if (ctx.mounted) {
+                  Navigator.of(ctx).pop();
+                }
+                // Pop the BillsListScreen to go back to home
+                // FIX: Use 'mounted' (from the State) not 'context.mounted'
+                if (mounted) {
+                  Navigator.of(context).pop();
+                }
+              },
+            ),
+          ],
+        );
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        // --- MODIFIED LINE ---
-        // We now get the name from the 'category' object.
         title: Text(widget.category.name),
+        actions: [
+          PopupMenuButton<String>(
+            tooltip: "Options",
+            onSelected: (value) {
+              if (value == 'edit') {
+                _showEditCategoryDialog(widget.category);
+              } else if (value == 'delete') {
+                _showDeleteCategoryDialog(widget.category);
+              }
+            },
+            itemBuilder: (BuildContext context) => [
+              const PopupMenuItem(
+                value: 'edit',
+                child: Text('Edit Category'),
+              ),
+              const PopupMenuItem(
+                value: 'delete',
+                child: Text('Delete Category'),
+              ),
+            ],
+          ),
+        ],
       ),
       body: StreamBuilder<List<BillModel>>(
-        stream: _financeService.getBillsStream(
-          // --- MODIFIED LINES ---
-          // We pass the year and the category ID from our new variables.
-          year: _currentYear,
-          categoryId: widget.category.id,
-        ),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return Center(child: Text('Error: ${snapshot.error}'));
-          }
-          if (!snapshot.hasData || snapshot.data!.isEmpty) {
-            return const Center(child: Text('No bills found in this category.'));
-          }
+            // FIX: Correct method name and parameters
+            stream: _financeService.getBillsStream(
+                year: widget.category.year, categoryId: widget.category.id),
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                // FIX: Removed the print() statement
+                return Center(child: Text('Error: ${snapshot.error}'));
+              }
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (!snapshot.hasData || snapshot.data!.isEmpty) {
+                return const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(16.0),
+                    child: Text('No bills found for this category.'),
+                  ),
+                );
+              }
 
-          final bills = snapshot.data!;
+              final bills = snapshot.data!;
+              // Calculate total spent for this category
+              final double totalSpent =
+                  bills.fold(0.0, (sum, item) => sum + item.totalAmount);
 
-          return ListView.builder(
-            itemCount: bills.length,
-            itemBuilder: (context, index) {
-              final bill = bills[index];
-              return BillCard(
-                bill: bill,
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => BillDetailsScreen(bill: bill,categoryId: widget.category.id,),
+              return Column(
+                children: [
+                  // Summary card for the category
+                  Card(
+                    margin: const EdgeInsets.all(16),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16.0),
+                      child: Center(
+                        child: Text(
+                          'Total Spent: ${_currencyFormat.format(totalSpent)}',
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
                     ),
-                  );
-                },
+                  ),
+                  // List of bills
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: bills.length,
+                      itemBuilder: (context, index) {
+                        final bill = bills[index];
+                        return BillCard(
+                          bill: bill,
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) => BillDetailsScreen(
+                                  bill: bill,
+                                  categoryId: widget.category.id,
+                                ),
+                              ),
+                            );
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ],
               );
             },
-          );
-        },
-      ),
+          ),
       floatingActionButton: FloatingActionButton(
         onPressed: () {
           Navigator.push(
             context,
             MaterialPageRoute(
+              // FIX: Correct parameters for AddBillScreen
               builder: (context) => AddBillScreen(
-                // --- MODIFIED LINES ---
-                // We pass the required info to the AddBillScreen.
-                year: _currentYear,
-                categoryId: widget.category.id,
+                category: widget.category,
               ),
             ),
           );

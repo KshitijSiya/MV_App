@@ -1,17 +1,16 @@
 // lib/features/finance/services/storage_service.dart
+// --- WEB-COMPATIBLE VERSION ---
 
-import 'dart:io';
-
+import 'dart:typed_data'; // Required for Uint8List
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:uuid/uuid.dart'; // We'll use this for unique file names
+import 'package:uuid/uuid.dart';
 
 class StorageService {
   final FirebaseStorage _storage = FirebaseStorage.instance;
   final ImagePicker _imagePicker = ImagePicker();
 
-  // --- NEW METHOD ---
-  /// Picks an image from the user's gallery or camera.
+  /// Picks an image from the user's gallery.
   /// Returns null if no image is selected.
   Future<XFile?> pickImage() async {
     try {
@@ -24,7 +23,6 @@ class StorageService {
     }
   }
 
-  // --- NEW METHOD ---
   /// Uploads the selected receipt image to Firebase Storage.
   /// [file] is the image file from image_picker
   /// [billId] is the unique ID of the bill this receipt belongs to
@@ -32,16 +30,24 @@ class StorageService {
   Future<String> uploadReceiptImage(XFile file, String billId) async {
     try {
       // Create a unique file name to avoid overwrites
-      final String fileExtension = file.path.split('.').last;
+      final String fileExtension = file.name.split('.').last;
       final String fileName = '${const Uuid().v4()}.$fileExtension';
 
       // Create a reference to the path you want to upload to
-      // e.g., 'receipts/bill_123abc/unique_file_name.jpg'
       final Reference ref =
           _storage.ref().child('receipts').child(billId).child(fileName);
 
-      // Upload the file
-      final UploadTask uploadTask = ref.putFile(File(file.path));
+      // --- WEB FIX START ---
+      // Instead of using File(file.path) which crashes Web,
+      // we read the file as bytes and upload the data.
+      // This works universally on Mobile and Web.
+      final Uint8List fileBytes = await file.readAsBytes();
+      
+      final UploadTask uploadTask = ref.putData(
+        fileBytes, 
+        SettableMetadata(contentType: 'image/jpeg'), // Helps browser display it correctly
+      );
+      // --- WEB FIX END ---
 
       // Wait for the upload to complete
       final TaskSnapshot snapshot = await uploadTask;
@@ -52,12 +58,10 @@ class StorageService {
       return downloadUrl;
     } catch (e) {
       print('Error uploading receipt image: $e');
-      // Rethrow the error to be handled by the UI
       rethrow;
     }
   }
 
-  // --- NEW METHOD ---
   /// Deletes a receipt image from Firebase Storage.
   /// Used if an edit fails or a bill is permanently deleted.
   Future<void> deleteReceiptImage(String imageUrl) async {

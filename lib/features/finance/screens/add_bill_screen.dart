@@ -1,26 +1,20 @@
 // lib/features/finance/screens/add_bill_screen.dart
-// --- THIS IS THE CORRECTED VERSION ---
+// --- WEB-COMPATIBLE + ORIGINAL UI ---
 
-import 'dart:io';
+import 'package:flutter/foundation.dart'; // For kIsWeb & Uint8List
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
-import 'package:mv_app/features/auth/services/auth_service.dart';
 import 'package:mv_app/features/finance/models/bill_model.dart';
-import 'package:mv_app/features/finance/services/finance_service.dart';
-import 'package:mv_app/features/finance/services/storage_service.dart';
-import 'package:uuid/uuid.dart';
+import 'package:mv_app/features/finance/models/bill_category_model.dart';
 
 class AddBillScreen extends StatefulWidget {
-  // --- NEW: Accepting these from bills_list_screen ---
-  final int year;
-  final String categoryId;
+  final BillCategory category;
 
-  const AddBillScreen({
-    super.key,
-    required this.year,
-    required this.categoryId,
-  });
+  const AddBillScreen({super.key, required this.category});
 
   @override
   State<AddBillScreen> createState() => _AddBillScreenState();
@@ -32,14 +26,8 @@ class _AddBillScreenState extends State<AddBillScreen> {
   final _amountController = TextEditingController();
   final _descriptionController = TextEditingController();
   DateTime _selectedDate = DateTime.now();
-
-  // Services
-  final FinanceService _financeService = FinanceService();
-  final AuthService _authService = AuthService();
-  final StorageService _storageService = StorageService();
-
-  // State for image picking and loading
-  XFile? _pickedImage;
+  
+  XFile? _pickedImage; // Web-safe file type
   bool _isLoading = false;
 
   @override
@@ -50,12 +38,68 @@ class _AddBillScreenState extends State<AddBillScreen> {
     super.dispose();
   }
 
-  Future<void> _selectDate(BuildContext context) async {
+  // --- 1. WEB-SAFE PICKER ---
+  Future<void> _pickImage(ImageSource source) async {
+    final ImagePicker picker = ImagePicker();
+    try {
+      final XFile? image = await picker.pickImage(source: source);
+      
+      if (image == null) return;
+
+      // Size check (5MB)
+      final int fileSize = await image.length();
+      if (fileSize > 5 * 1024 * 1024) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+             content: Text('Image is too large. Please pick a file under 5MB.'),
+             backgroundColor: Colors.red,
+          )
+        );
+        return;
+      }
+
+      setState(() {
+        _pickedImage = image;
+      });
+    } catch (e) {
+      print('Error picking image: $e');
+    }
+  }
+
+  void _showImageSourceDialog() {
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.camera_alt),
+            title: const Text('Take Photo'),
+            onTap: () {
+              Navigator.of(ctx).pop();
+              _pickImage(ImageSource.camera);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.image),
+            title: const Text('Choose from Gallery'),
+            onTap: () {
+              Navigator.of(ctx).pop();
+              _pickImage(ImageSource.gallery);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _presentDatePicker() async {
     final DateTime? picked = await showDatePicker(
       context: context,
       initialDate: _selectedDate,
-      firstDate: DateTime(widget.year, 1, 1), // Constrain to the correct year
-      lastDate: DateTime(widget.year, 12, 31),
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2101),
     );
     if (picked != null && picked != _selectedDate) {
       setState(() {
@@ -64,89 +108,125 @@ class _AddBillScreenState extends State<AddBillScreen> {
     }
   }
 
-  Future<void> _pickImage() async {
-    final XFile? file = await _storageService.pickImage();
-    if (file != null) {
-      setState(() {
-        _pickedImage = file;
-      });
-    }
-  }
-
+  // --- 2. WEB-SAFE SAVE ---
   Future<void> _saveBill() async {
-    if (_isLoading) return;
+    if (!_formKey.currentState!.validate()) {
+      return;
+    }
 
-    if (_formKey.currentState!.validate()) {
-      setState(() {
-        _isLoading = true;
-      });
+    final int currentYear = widget.category.year;
+    final String currentCategoryId = widget.category.id;
+    final currentUser = FirebaseAuth.instance.currentUser;
 
-      final currentUser = _authService.getCurrentUser();
-      if (currentUser == null) {
+    if (currentUser == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('You must be logged in to save a bill.')),
+      );
+      return;
+    }
+
+    setState(() {
+      _isLoading = true;
+    });
+
+    try {
+      String? imageUrl;
+      String? imagePath;
+
+      if (_pickedImage != null) {
+        // 1. Create unique path
+        final String fileName =
+            '${DateTime.now().millisecondsSinceEpoch}_${_pickedImage!.name}';
+        final String path = 'receipts/$currentYear/$currentCategoryId/$fileName';
+        imagePath = path;
+
+        final Reference storageRef =
+            FirebaseStorage.instance.ref().child(imagePath);
+
+        // 2. Upload using BYTES (Web-Safe)
+        final Uint8List imageBytes = await _pickedImage!.readAsBytes();
+        await storageRef.putData(imageBytes, SettableMetadata(contentType: 'image/jpeg'));
+
+        // 3. Get URL
+        imageUrl = await storageRef.getDownloadURL();
+      }
+
+      // 4. Create Bill Model
+      final newBill = BillModel(
+        id: '', 
+        title: _titleController.text,
+        totalAmount: double.parse(_amountController.text),
+        description: _descriptionController.text,
+        receiptDate: _selectedDate,
+        year: currentYear,
+        createdBy: currentUser.uid,
+        isDeleted: false,
+        receiptUrl: imageUrl,
+        storagePath: imagePath,
+      );
+
+      // 5. Save to Firestore
+      await FirebaseFirestore.instance
+          .collection('bill_categories')
+          .doc(currentCategoryId)
+          .collection('bills')
+          .add(newBill.toMap());
+
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Error: Not logged in.')),
+          const SnackBar(content: Text('Bill saved successfully!')),
         );
+        Navigator.of(context).pop();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to save bill: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
         setState(() {
           _isLoading = false;
         });
-        return;
-      }
-
-      try {
-        String? imageUrl;
-        final String billId = const Uuid().v4();
-
-        // 1. Upload image if one was picked
-        if (_pickedImage != null) {
-          imageUrl = await _storageService.uploadReceiptImage(
-            _pickedImage!,
-            billId,
-          );
-        }
-
-        // 2. Create the BillModel object
-        // This matches your BillModel file
-        final newBill = BillModel(
-          id: billId,
-          title: _titleController.text,
-          totalAmount: double.tryParse(_amountController.text) ?? 0.0,
-          receiptDate: _selectedDate,
-          description: _descriptionController.text,
-          createdBy: currentUser.uid,
-          imageUrl: imageUrl,
-          isDeleted: false,
-          year: widget.year, // Use the year from the widget
-        );
-
-        // 3. Save the bill to Firestore using the correct method
-        // This now matches your finance_service.dart
-        await _financeService.addBill(
-          year: widget.year,
-          categoryId: widget.categoryId,
-          bill: newBill,
-        );
-
-        // 4. Pop the screen
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Bill saved successfully!')),
-          );
-          Navigator.of(context).pop();
-        }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed to save bill: $e')),
-          );
-        }
-      } finally {
-        if (mounted) {
-          setState(() {
-            _isLoading = false;
-          });
-        }
       }
     }
+  }
+
+  // --- 3. WEB-SAFE PREVIEW ---
+  Widget _buildImagePreview() {
+    if (_pickedImage == null) return const SizedBox.shrink();
+
+    return Column(
+      children: [
+        const Text('Receipt Preview:'),
+        const SizedBox(height: 8),
+        FutureBuilder<Uint8List>(
+          future: _pickedImage!.readAsBytes(),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const CircularProgressIndicator();
+            }
+            if (snapshot.hasData) {
+              return Image.memory(
+                snapshot.data!,
+                height: 200,
+                fit: BoxFit.cover,
+              );
+            }
+            return const Text('Error loading preview');
+          },
+        ),
+        TextButton(
+          onPressed: () {
+            setState(() {
+              _pickedImage = null;
+            });
+          },
+          child: const Text('Remove Image'),
+        )
+      ],
+    );
   }
 
   @override
@@ -156,29 +236,16 @@ class _AddBillScreenState extends State<AddBillScreen> {
         title: const Text('Add New Bill'),
       ),
       body: _isLoading
-          ? const Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  CircularProgressIndicator(),
-                  SizedBox(height: 16),
-                  Text('Saving Bill...'),
-                ],
-              ),
-            )
-          : SingleChildScrollView(
+          ? const Center(child: CircularProgressIndicator())
+          : Padding(
               padding: const EdgeInsets.all(16.0),
               child: Form(
                 key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                child: ListView(
                   children: [
                     TextFormField(
                       controller: _titleController,
-                      decoration: const InputDecoration(
-                        labelText: 'Title / Bill For',
-                        border: OutlineInputBorder(),
-                      ),
+                      decoration: const InputDecoration(labelText: 'Title'),
                       validator: (value) {
                         if (value == null || value.isEmpty) {
                           return 'Please enter a title';
@@ -186,16 +253,10 @@ class _AddBillScreenState extends State<AddBillScreen> {
                         return null;
                       },
                     ),
-                    const SizedBox(height: 16),
                     TextFormField(
                       controller: _amountController,
-                      decoration: const InputDecoration(
-                        labelText: 'Amount (₹)',
-                        border: OutlineInputBorder(),
-                        prefixText: '₹ ',
-                      ),
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(labelText: 'Amount'),
+                      keyboardType: TextInputType.number,
                       validator: (value) {
                         if (value == null || value.isEmpty) {
                           return 'Please enter an amount';
@@ -206,13 +267,10 @@ class _AddBillScreenState extends State<AddBillScreen> {
                         return null;
                       },
                     ),
-                    const SizedBox(height: 16),
                     TextFormField(
                       controller: _descriptionController,
-                      decoration: const InputDecoration(
-                        labelText: 'Description (Optional)',
-                        border: OutlineInputBorder(),
-                      ),
+                      decoration:
+                          const InputDecoration(labelText: 'Description'),
                       maxLines: 3,
                     ),
                     const SizedBox(height: 16),
@@ -220,54 +278,31 @@ class _AddBillScreenState extends State<AddBillScreen> {
                       children: [
                         Expanded(
                           child: Text(
-                            'Date: ${DateFormat('dd/MM/yyyy').format(_selectedDate)}',                            style: Theme.of(context).textTheme.titleMedium,
+                            'Date: ${DateFormat('dd/MM/yyyy').format(_selectedDate)}',
                           ),
                         ),
-                        IconButton(
-                          icon: const Icon(Icons.calendar_month),
-                          onPressed: () => _selectDate(context),
+                        TextButton(
+                          onPressed: _presentDatePicker,
+                          child: const Text('Change Date'),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 20),
-                    const Text(
-                      'Receipt (Optional)',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    if (_pickedImage != null)
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: Image.file(
-                          File(_pickedImage!.path),
-                          height: 200,
-                          width: double.infinity,
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
+                    const SizedBox(height: 16),
+                    
+                    // --- IMAGE PREVIEW WIDGET ---
+                    _buildImagePreview(),
+                    
+                    const SizedBox(height: 16),
+                    TextButton.icon(
                       icon: const Icon(Icons.camera_alt),
-                      label: Text(
-                          _pickedImage == null ? 'Add Receipt' : 'Change Receipt'),
-                      onPressed: _pickImage,
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                      ),
+                      label: Text(_pickedImage == null
+                          ? 'Upload Receipt'
+                          : 'Change Receipt'),
+                      onPressed: _showImageSourceDialog,
                     ),
-                    const SizedBox(height: 32),
+                    const SizedBox(height: 24),
                     ElevatedButton(
                       onPressed: _saveBill,
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        textStyle: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
                       child: const Text('Save Bill'),
                     ),
                   ],

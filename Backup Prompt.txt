@@ -1,150 +1,209 @@
-Project Backup Prompt (v1.3 - Nov 14, 2025)
-Project Overview
-I am building a private, internal mobile app for my society's youth committee, the "Mayur Vihar Mitra Mandal" (MV App). The app's primary purpose is to serve as an "institutional memory," replacing manual methods for organizing festivals and tracking finances.
+This is the ultimate backup prompt. It contains the complete DNA of your project.
 
-Technology Stack
-Framework: Flutter (Android initially)
+Save this file as Project_Backup_v1.4_Full.txt.
 
-Language: Dart
+You can paste this into a new chat with me (or any AI) in the future, and I will instantly know every single file name, database field, and future plan without you explaining anything.
 
-Backend: Firebase (Authentication, Cloud Firestore, Firebase Storage)
+Project Backup Prompt (v1.4 - Nov 19, 2025)
+1. Project Identity
+App Name: Mayur Vihar Mitra Mandal (Internal Code: mv_app)
+
+Proposed Public Name: "Mitra Mandal" or "Mandal Kosh"
+
+Purpose: An internal "institutional memory" app for a youth committee to manage festival finances, funds, and events, replacing manual paper/Excel methods.
+
+2. Technology Stack
+Framework: Flutter (Universal - Android, iOS, Web)
+
+Language: Dart (SDK 3.x+)
+
+Backend: Firebase (Blaze Plan required for Storage)
+
+Authentication (Email/Password)
+
+Cloud Firestore (NoSQL Database)
+
+Cloud Storage (Image/File Hosting)
+
+App Check (Security against abuse)
 
 Version Control: Git & GitHub (Private Repo)
 
-Current Progress (v1.3 - Detailed)
-Core Architecture & Foundation:
+Key Packages: firebase_core, cloud_firestore, firebase_auth, firebase_storage, firebase_app_check, image_picker, intl, uuid.
 
-Navigation: Tab-based (BottomNavigationBar) inside a MainShell widget.
+3. Complete Project Structure (File Map)
+This represents the exact current state of the lib/ folder.
 
-Authentication: A full Login/Registration flow is working.
+Plaintext
 
-New users have a users document created in Firestore with a default 'Viewer' role.
+lib/
+├── firebase_options.dart         # Auto-generated Firebase config (Web-safe)
+├── main.dart                     # Entry point, App Check init, M3 Theme definition
+│
+├── features/
+│   ├── auth/
+│   │   ├── auth_gate.dart        # Listens to Auth State -> Redirects Home/Login
+│   │   ├── screens/
+│   │   │   ├── login_screen.dart
+│   │   │   └── signup_screen.dart
+│   │   └── services/
+│   │       └── auth_service.dart # Login/Register/Logout logic
+│   │
+│   ├── finance/
+│   │   ├── models/
+│   │   │   ├── bill_category_model.dart  # {id, name, year, totalSpent, isDeleted...}
+│   │   │   ├── bill_model.dart           # {id, title, amount, receiptUrl, storagePath...}
+│   │   │   └── fund_model.dart           # {id, amount, date, createdBy...}
+│   │   │
+│   │   ├── screens/
+│   │   │   ├── add_bill_screen.dart      # Web-safe image picking & form
+│   │   │   ├── bill_categories_screen.dart
+│   │   │   ├── bill_details_screen.dart  # View receipt image & delete option
+│   │   │   ├── bills_list_screen.dart    # List bills, Summary Card, AppBar 3-dot menu
+│   │   │   ├── edit_bill_screen.dart     # Web-safe image replacement logic
+│   │   │   ├── finance_home_screen.dart  # Main Dashboard, Total Summary, Category List
+│   │   │   └── fund_management_screen.dart # Add/List Funds
+│   │   │
+│   │   ├── services/
+│   │   │   ├── finance_service.dart      # Firestore CRUD operations
+│   │   │   └── storage_service.dart      # Firebase Storage (Web-safe putData)
+│   │   │
+│   │   └── widgets/
+│   │       └── bill_card.dart            # UI component for bill list items
+│   │
+│   ├── events/
+│   │   └── screens/
+│   │       └── events_screen.dart        # (Placeholder for future module)
+│   │
+│   ├── more/
+│   │   └── screens/
+│   │       └── more_screen.dart          # Profile/Settings placeholder
+│   │
+│   └── shell/
+│       └── screens/
+│           └── main_shell.dart           # BottomNavigationBar logic
+4. Database Schema (Firestore)
+users (Collection)
 
-AuthGate is fixed: It now correctly checks snapshot.connectionState == ConnectionState.waiting to prevent the startup race condition, ensuring request.auth is populated before any Firestore reads.
+Doc ID: uid
 
-Firestore DB Structure:
+Fields: email, role (e.g., 'Viewer', 'Admin'), createdAt.
 
-users: (Stores user roles)
+funds (Collection)
 
-bill_categories: (Top-level collection, one doc per festival/category)
+Doc ID: Auto-generated
 
-bills: (A sub-collection inside each bill_categories document)
+Fields: amount (number), date (timestamp), year (int), createdBy (uid), isDeleted (bool).
 
-funds: (Top-level collection for all income)
+bill_categories (Collection)
 
-Finance Module (Full CRUD-L Complete):
+Doc ID: Auto-generated
 
-Models: BillCategoryModel, BillModel, FundModel. All models include isDeleted for soft-delete.
+Fields: name (string), year (int), isDeleted (bool).
 
-Services: AuthService, FinanceService, StorageService are all implemented.
+bills (Sub-collection inside bill_categories)
 
-Firestore Indexes: All necessary composite indexes for our queries have been created and are enabled.
+Doc ID: Auto-generated
 
-Feature 1: Dashboard (Home Screen)
+Fields: title, totalAmount, description, receiptDate, receiptUrl (string), storagePath (string), year, createdBy, isDeleted.
 
-The FinanceHomeScreen is fully functional and data-driven.
+5. Completed Features Summary
+Core Architecture: Tab-based navigation shell, secure Authentication flow (AuthGate), Material 3 Theming (Peacock Teal/Blue).
 
-It displays a live summary card for "Total Funds," "Total Spent," and "Balance."
+Web Compatibility: Critical Fix: Removed all dart:io imports. Replaced File with XFile and Uint8List to ensure the app runs on Chrome, Android, and iOS without crashing.
 
-Bug Fix: The "Total Spent" calculation is correct. It uses getAllBillsStream (a collectionGroup('bills') query) which correctly filters by both year and isDeleted: false.
+Dashboard: Real-time "Total Funds", "Total Spent", and "Balance" calculation using Firestore Composite Indexes.
 
-UI Polish: The stray "save" icon in the AppBar has been fixed by adding automaticallyImplyLeading: false.
+Finance Management:
 
-Feature 2: Expense Categories (Full CRUD)
+Full CRUD (Create, Read, Update, Soft-Delete) for Categories, Bills, and Funds.
 
-Create: A FloatingActionButton on the home screen opens an AlertDialog to add new categories (e.g., "Datta Jayanti").
+Cascading delete logic (Deleting a category hides its bills).
 
-Read: The home screen lists all categories for the _currentYear that are not soft-deleted.
+Image Handling:
 
-Update/Delete: A 3-dot menu is rendered inside each category card (top-left) allowing for "Edit" (rename) and "Delete" (soft-delete).
+Universal Image Picker (Camera + Gallery option).
 
-Bug Fix: Deleting a category now triggers a "cascading soft-delete" (using a WriteBatch) to set isDeleted: true on all bills within that category, ensuring the dashboard total updates correctly.
+Auto-compression (Quality: 80, MaxWidth: 1024) to maximize free storage.
 
-Bug Fix: The "Add Category" dialog uses a StatefulBuilder and loading state to prevent the "double-tap" bug from creating duplicate entries.
+Safety check: Blocks files > 5MB.
 
-Feature 3: Expenses/Bills (Full CRUD)
+Security:
 
-Create: AddBillScreen allows users to create new bills, including picking a date (in dd/MM/yyyy format).
+App Check implemented (Debug provider for mobile, disabled for Web).
 
-Read: BillsListScreen lists all bills for a selected category, correctly filtering by both year and isDeleted: false.
+Storage Rules configured for logged-in users.
 
-Update: EditBillScreen allows all fields to be changed.
+6. Detailed Future Roadmap
+Phase 1: Release Preparation (Immediate Priority)
+Upgrade to Blaze: Add a payment card to the Firebase Console to unlock the Storage Bucket creation (required for new projects).
 
-Delete: A 3-dot menu in BillDetailsScreen allows for "soft-delete."
+Safety: Set a Google Cloud Budget Alert at $1.00 to ensure no accidental charges.
 
-Feature 4: Income/Funds (Full CRUD)
+App Identity:
 
-Create: FundManagementScreen has an "Add Fund" dialog.
+Update AndroidManifest.xml label to "Mitra Mandal".
 
-UI Polish: The "Add Fund" dialog has been simplified to only "Amount" and "Date".
+Generate and replace app icons (flutter_launcher_icons).
 
-Bug Fix: The "Add Fund" dialog now correctly adds the createdBy field and uses a StatefulBuilder to prevent the "double-tap" bug.
+Production Signing:
 
-Read: The FundManagementScreen lists all non-deleted funds for the current year.
+Generate a permanent upload-keystore.jks.
 
-Update/Delete: A 3-dot menu on each list item allows for "soft-delete" (the "Edit" feature was deemed unnecessary).
+Create key.properties.
 
-Feature 5: Receipt Image Upload (Full CRUD)
+Configure build.gradle for release signing.
 
-image_picker is implemented in AddBillScreen and EditBillScreen.
+Distribution:
 
-StorageService handles uploading the image to Firebase Storage (receipts/{billId}/{fileName}).
+Build app-release.apk.
 
-BillDetailsScreen correctly displays the uploaded image (with a loading spinner).
+Distribute via WhatsApp/Drive to committee members.
 
-EditBillScreen allows for changing or removing the receipt image (which also deletes the old file from Storage).
+Phase 2: The "More" Tab & Polish (v1.5)
+Profile Section: Display User Name/Email/Role.
 
-Git & Versioning Strategy
-We follow a semantic versioning system (e.g., v1.3).
+Settings:
 
-All major features and bug fixes are committed to the main branch.
+Theme Toggle (Light/Dark/System).
 
-After a stable version is pushed, we create a new tag (e.g., git tag v1.3).
+Biometric Login (Future).
 
-We then push the tag (e.g., git push origin v1.3).
+Archives: Create a "Year Selector" dropdown.
 
-We have successfully cleaned up and standardized all old tags in the repo.
+Logic: When user selects "2024", reload the Finance Service streams to fetch data where year == 2024.
 
-Future Roadmap (Immediate & Long-Term)
-Immediate (Polish):
+Documents Gallery: A new section in "More" to upload PDF contracts/society registration papers (using the existing Storage Service).
 
-Beautification: Implement Material 3 (useMaterial3: true in main.dart) and set a global ColorScheme to modernize the UI.
+Phase 3: Roles & Admin Panel (v2.0)
+Role Hierarchy:
 
-Testing: Test the v1.3 build on a real Android device (or emulator) to verify all features, especially image picking from the gallery/camera.
+Viewer: Read-only.
 
-Long-Term (v2.0+):
+Member: Add/Edit Bills (No Funds access).
 
-Multi-Year / Archives: Implement the "historical data" feature we discussed (dynamically set _currentYear, add an "Archives" page in the "More" tab, and use a manual "Balance carry-over" fund entry for the new year).
+Treasurer: Full Finance access.
 
-Admin Panel: Build the UI for "Admins" to manage user roles.
+Admin: User management + Restore deleted items.
 
-Visualization: Add a chart (e.g., fl_chart) to the FinanceHomeScreen to show spending by category.
+Admin UI: A special screen to approve new signups and assign roles.
 
-Events Module: Build out the "Events" tab.
+Logic: Implement if (user.role == 'admin') checks on UI buttons (Edit/Delete).
 
-Your Role as AI Assistant (How We Work)
-My Role: I am the developer, and you are my expert Flutter/Firebase mentor.
+Phase 4: Visualization & Events (v2.5+)
+Charts: Integrate fl_chart on the Dashboard to show a Pie Chart of "Expenses by Category".
 
-Discuss First: Always discuss strategy, concepts, and why we're making a change before providing code.
+Events Module:
 
-Targeted Code:
+Create Event (Title, Date, Budget).
 
-For modifying existing files, only provide the specific part to be changed.
+RSVP system for members.
 
-Crucially: Always include a few lines of context before and after the change so I know exactly where it goes.
+7. Working Protocol with AI
+Persona: Expert Flutter/Firebase Mentor.
 
-For new files (or complete refactors), provide the full file code.
+Rule: Always check kIsWeb compatibility when writing new code involving files or IO.
 
-Architecture: All code must follow my established feature-based folder structure.
+Rule: When providing code fixes, always check against the defined Models (BillModel, etc.) to avoid parameter mismatch errors.
 
-Debugging: I will test the app and report bugs by providing:
-
-A description of what I did.
-
-Screenshots (of the app, Firebase, etc.).
-
-My "Problems" tab output (the JSON list of errors).
-
-My flutter run terminal log. You will use this information to help me find the root cause and fix it.
-
-Clarity: Understand my intent (like the 3-dot menu placement) even if my initial description isn't perfect. You will ask clarifying questions if needed.
+Context: The user is currently testing on a physical Android device via USB debugging and has not yet upgraded to the Blaze plan.

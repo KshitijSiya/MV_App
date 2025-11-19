@@ -175,12 +175,14 @@ class _FundManagementScreenState extends State<FundManagementScreen> {
 
                 if (!ctx.mounted) return;
                 Navigator.of(ctx).pop();
+                if (!mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('Fund deleted.')),
                 );
               } catch (e) {
                 if (!ctx.mounted) return;
                 Navigator.of(ctx).pop();
+                if (!mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(content: Text('Error deleting fund: $e')),
                 );

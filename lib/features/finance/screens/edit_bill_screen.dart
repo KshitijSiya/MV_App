@@ -1,22 +1,22 @@
 // lib/features/finance/screens/edit_bill_screen.dart
-// --- NEW, FULLY UPDATED FILE ---
+// --- WEB-COMPATIBLE + ORIGINAL UI ---
 
-import 'dart:io';
+import 'package:flutter/foundation.dart'; // For kIsWeb & Uint8List
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:mv_app/features/finance/models/bill_model.dart';
-import 'package:mv_app/features/finance/services/finance_service.dart';
-import 'package:mv_app/features/finance/services/storage_service.dart';
 
 class EditBillScreen extends StatefulWidget {
   final BillModel bill;
-  final String categoryId; // --- CHANGED: Now accepts categoryId ---
+  final String categoryId;
 
   const EditBillScreen({
     super.key,
     required this.bill,
-    required this.categoryId, // --- CHANGED ---
+    required this.categoryId,
   });
 
   @override
@@ -30,13 +30,10 @@ class _EditBillScreenState extends State<EditBillScreen> {
   late TextEditingController _descriptionController;
   late DateTime _selectedDate;
 
-  final FinanceService _financeService = FinanceService();
-  final StorageService _storageService = StorageService();
-
-  XFile? _pickedImage;
+  XFile? _newImage;
   String? _existingImageUrl;
   bool _isLoading = false;
-  bool _isDeletingImage = false; // To track image removal
+  bool _isDeletingImage = false; // Track if user clicked "Remove"
 
   @override
   void initState() {
@@ -45,9 +42,9 @@ class _EditBillScreenState extends State<EditBillScreen> {
     _amountController =
         TextEditingController(text: widget.bill.totalAmount.toString());
     _descriptionController =
-        TextEditingController(text: widget.bill.description);
+        TextEditingController(text: widget.bill.description ?? '');
     _selectedDate = widget.bill.receiptDate;
-    _existingImageUrl = widget.bill.imageUrl;
+    _existingImageUrl = widget.bill.receiptUrl;
   }
 
   @override
@@ -58,12 +55,76 @@ class _EditBillScreenState extends State<EditBillScreen> {
     super.dispose();
   }
 
-  Future<void> _selectDate(BuildContext context) async {
+  // --- 1. WEB-SAFE PICKER ---
+  Future<void> _pickImage(ImageSource source) async {
+    final ImagePicker picker = ImagePicker();
+    try {
+      final XFile? image = await picker.pickImage(source: source);
+      
+      if (image == null) return;
+
+      // Size check (5MB)
+      final int fileSize = await image.length();
+      if (fileSize > 5 * 1024 * 1024) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+             content: Text('Image is too large. Please pick a file under 5MB.'),
+             backgroundColor: Colors.red,
+          )
+        );
+        return;
+      }
+
+      setState(() {
+        _newImage = image;
+        _isDeletingImage = false; // New image overrides delete
+      });
+    } catch (e) {
+      print('Error picking image: $e');
+    }
+  }
+
+  void _showImageSourceDialog() {
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.camera_alt),
+            title: const Text('Take Photo'),
+            onTap: () {
+              Navigator.of(ctx).pop();
+              _pickImage(ImageSource.camera);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.image),
+            title: const Text('Choose from Gallery'),
+            onTap: () {
+              Navigator.of(ctx).pop();
+              _pickImage(ImageSource.gallery);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _removeImage() {
+    setState(() {
+      _newImage = null;
+      _isDeletingImage = true;
+    });
+  }
+
+  Future<void> _presentDatePicker() async {
     final DateTime? picked = await showDatePicker(
       context: context,
       initialDate: _selectedDate,
-      firstDate: DateTime(widget.bill.year, 1, 1),
-      lastDate: DateTime(widget.bill.year, 12, 31),
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2101),
     );
     if (picked != null && picked != _selectedDate) {
       setState(() {
@@ -72,118 +133,118 @@ class _EditBillScreenState extends State<EditBillScreen> {
     }
   }
 
-  Future<void> _pickImage() async {
-    final XFile? file = await _storageService.pickImage();
-    if (file != null) {
-      setState(() {
-        _pickedImage = file;
-        _isDeletingImage = false; // A new image overrides removal
-        _existingImageUrl = null; // New image replaces old one
-      });
+  // --- 2. WEB-SAFE SAVE ---
+  Future<void> _updateBill() async {
+    if (!_formKey.currentState!.validate()) {
+      return;
     }
-  }
 
-  void _removeImage() {
     setState(() {
-      _pickedImage = null;
-      _isDeletingImage = true; // Mark old image for deletion
-      _existingImageUrl = null;
+      _isLoading = true;
     });
-  }
 
-  Future<void> _saveBill() async {
-    if (_isLoading) return;
+    try {
+      String? imageUrl = widget.bill.receiptUrl;
+      String? storagePath = widget.bill.storagePath;
 
-    if (_formKey.currentState!.validate()) {
-      setState(() {
-        _isLoading = true;
-      });
-
-      try {
-        String? imageUrl = widget.bill.imageUrl; // Start with the original URL
-
-        // 1. Handle image changes
-        // Case A: User picked a new image
-        if (_pickedImage != null) {
-          // Delete the old image if it exists
-          if (widget.bill.imageUrl != null) {
-            await _storageService.deleteReceiptImage(widget.bill.imageUrl!);
+      // CASE A: User picked a NEW image
+      if (_newImage != null) {
+        // 1. Delete old image if exists
+        if (storagePath != null) {
+          try {
+            await FirebaseStorage.instance.ref().child(storagePath).delete();
+          } catch (e) {
+            print('Error deleting old image: $e');
           }
-          // Upload the new one
-          imageUrl = await _storageService.uploadReceiptImage(
-            _pickedImage!,
-            widget.bill.id,
-          );
         }
-        // Case B: User removed the existing image
-        else if (_isDeletingImage && widget.bill.imageUrl != null) {
-          await _storageService.deleteReceiptImage(widget.bill.imageUrl!);
-          imageUrl = null;
-        }
-        // Case C: No image changes... imageUrl just stays as it was.
 
-        // 2. Create the updated BillModel
-        // We use copyWith (if you have it) or just build a new one
-        final updatedBill = BillModel(
-          id: widget.bill.id, // Keep the same ID
-          title: _titleController.text,
-          totalAmount: double.tryParse(_amountController.text) ?? 0.0,
-          receiptDate: _selectedDate,
-          description: _descriptionController.text,
-          createdBy: widget.bill.createdBy, // Keep original creator
-          imageUrl: imageUrl, // The new or existing URL
-          isDeleted: widget.bill.isDeleted,
-          year: widget.bill.year,
+        // 2. Upload new image (Web-safe bytes)
+        final String fileName =
+            '${DateTime.now().millisecondsSinceEpoch}_${_newImage!.name}';
+        storagePath = 'receipts/${widget.bill.year}/${widget.categoryId}/$fileName';
+        
+        final Reference ref = FirebaseStorage.instance.ref().child(storagePath);
+        final Uint8List imageBytes = await _newImage!.readAsBytes();
+        await ref.putData(imageBytes, SettableMetadata(contentType: 'image/jpeg'));
+
+        imageUrl = await ref.getDownloadURL();
+      } 
+      // CASE B: User removed existing image
+      else if (_isDeletingImage) {
+         if (storagePath != null) {
+          try {
+            await FirebaseStorage.instance.ref().child(storagePath).delete();
+          } catch (e) {
+            print('Error deleting old image: $e');
+          }
+        }
+        imageUrl = null;
+        storagePath = null;
+      }
+      // CASE C: No changes (imageUrl and storagePath stay same)
+
+      // Update Firestore
+      final updatedBill = BillModel(
+        id: widget.bill.id,
+        title: _titleController.text,
+        totalAmount: double.parse(_amountController.text),
+        description: _descriptionController.text,
+        receiptDate: _selectedDate,
+        year: widget.bill.year,
+        createdBy: widget.bill.createdBy,
+        isDeleted: widget.bill.isDeleted,
+        receiptUrl: imageUrl,
+        storagePath: storagePath,
+      );
+
+      await FirebaseFirestore.instance
+          .collection('bill_categories')
+          .doc(widget.categoryId)
+          .collection('bills')
+          .doc(widget.bill.id)
+          .update(updatedBill.toMap());
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Bill updated successfully!')),
         );
-
-        // 3. Save the bill to Firestore
-        await _financeService.updateBill(
-          categoryId: widget.categoryId, // --- FIXED ---
-          bill: updatedBill,
+        Navigator.of(context).pop(); // Pop edit screen
+        Navigator.of(context).pop(); // Pop details screen to refresh
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error updating bill: $e')),
         );
-
-        // 4. Pop the screen
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Bill updated successfully!')),
-          );
-          // Pop twice to get back to the bills list
-          Navigator.of(context).pop(); // Pop edit screen
-          Navigator.of(context)
-              .pop(); // Pop details screen (to show the update)
-        }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed to update bill: $e')),
-          );
-        }
-      } finally {
-        if (mounted) {
-          setState(() {
-            _isLoading = false;
-          });
-        }
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
       }
     }
   }
 
-  // --- NEW: UI for showing the current/new image ---
+  // --- 3. WEB-SAFE IMAGE PREVIEW ---
   Widget _buildImagePreview() {
-    // Case 1: A new image has been picked
-    if (_pickedImage != null) {
+    // Case 1: New Image Selected
+    if (_newImage != null) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(8),
-        child: Image.file(
-          File(_pickedImage!.path),
-          height: 200,
-          width: double.infinity,
-          fit: BoxFit.cover,
+        child: FutureBuilder<Uint8List>(
+          future: _newImage!.readAsBytes(),
+          builder: (context, snapshot) {
+             if (snapshot.hasData) {
+               return Image.memory(snapshot.data!, height: 200, fit: BoxFit.cover, width: double.infinity);
+             }
+             return Container(height: 200, color: Colors.grey[200], child: const Center(child: CircularProgressIndicator()));
+          },
         ),
       );
     }
-    // Case 2: An existing image is still attached
-    if (_existingImageUrl != null) {
+    // Case 2: Existing Image (and NOT deleted)
+    if (_existingImageUrl != null && !_isDeletingImage) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: Image.network(
@@ -191,10 +252,14 @@ class _EditBillScreenState extends State<EditBillScreen> {
           height: 200,
           width: double.infinity,
           fit: BoxFit.cover,
+          loadingBuilder: (ctx, child, progress) {
+             if (progress == null) return child;
+             return Container(height: 200, color: Colors.grey[200], child: const Center(child: CircularProgressIndicator()));
+          },
         ),
       );
     }
-    // Case 3: No image
+    // Case 3: No Image
     return Container(
       height: 100,
       width: double.infinity,
@@ -215,20 +280,9 @@ class _EditBillScreenState extends State<EditBillScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Edit Bill'),
-      ),
+      appBar: AppBar(title: const Text('Edit Bill')),
       body: _isLoading
-          ? const Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  CircularProgressIndicator(),
-                  SizedBox(height: 16),
-                  Text('Updating Bill...'),
-                ],
-              ),
-            )
+          ? const Center(child: CircularProgressIndicator())
           : SingleChildScrollView(
               padding: const EdgeInsets.all(16.0),
               child: Form(
@@ -238,44 +292,25 @@ class _EditBillScreenState extends State<EditBillScreen> {
                   children: [
                     TextFormField(
                       controller: _titleController,
-                      decoration: const InputDecoration(
-                        labelText: 'Title / Bill For',
-                        border: OutlineInputBorder(),
-                      ),
-                      validator: (value) {
-                        if (value == null || value.isEmpty) {
-                          return 'Please enter a title';
-                        }
-                        return null;
-                      },
+                      decoration: const InputDecoration(labelText: 'Title'),
+                      validator: (val) =>
+                          val == null || val.isEmpty ? 'Enter a title' : null,
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: _amountController,
-                      decoration: const InputDecoration(
-                        labelText: 'Amount (₹)',
-                        border: OutlineInputBorder(),
-                        prefixText: '₹ ',
-                      ),
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      validator: (value) {
-                        if (value == null || value.isEmpty) {
-                          return 'Please enter an amount';
-                        }
-                        if (double.tryParse(value) == null) {
-                          return 'Please enter a valid number';
-                        }
+                      decoration: const InputDecoration(labelText: 'Amount'),
+                      keyboardType: TextInputType.number,
+                      validator: (val) {
+                        if (val == null || val.isEmpty) return 'Enter amount';
+                        if (double.tryParse(val) == null) return 'Invalid number';
                         return null;
                       },
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: _descriptionController,
-                      decoration: const InputDecoration(
-                        labelText: 'Description (Optional)',
-                        border: OutlineInputBorder(),
-                      ),
+                      decoration: const InputDecoration(labelText: 'Description'),
                       maxLines: 3,
                     ),
                     const SizedBox(height: 16),
@@ -283,44 +318,41 @@ class _EditBillScreenState extends State<EditBillScreen> {
                       children: [
                         Expanded(
                           child: Text(
-                            'Date: ${DateFormat('dd/MM/yyyy').format(_selectedDate)}',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
+                              'Date: ${DateFormat('dd/MM/yyyy').format(_selectedDate)}',
+                               style: Theme.of(context).textTheme.titleMedium,
+                              ),
                         ),
                         IconButton(
                           icon: const Icon(Icons.calendar_month),
-                          onPressed: () => _selectDate(context),
+                          onPressed: _presentDatePicker,
                         ),
                       ],
                     ),
                     const SizedBox(height: 20),
+                    
                     const Text(
                       'Receipt',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w500,
-                      ),
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
                     ),
                     const SizedBox(height: 8),
 
-                    // --- NEW: Image Preview Widget ---
+                    // --- IMAGE PREVIEW WIDGET ---
                     _buildImagePreview(),
                     const SizedBox(height: 8),
 
-                    // --- NEW: Image Button Row ---
+                    // --- BUTTON ROW ---
                     Row(
                       children: [
                         Expanded(
                           child: OutlinedButton.icon(
                             icon: const Icon(Icons.photo_library),
                             label: const Text('Change'),
-                            onPressed: _pickImage,
+                            onPressed: _showImageSourceDialog,
                           ),
                         ),
-                        if (_pickedImage != null || _existingImageUrl != null)
-                          const SizedBox(width: 8),
-                        if (_pickedImage != null || _existingImageUrl != null)
-                          Expanded(
+                        if (_newImage != null || (_existingImageUrl != null && !_isDeletingImage)) ...[
+                           const SizedBox(width: 8),
+                           Expanded(
                             child: OutlinedButton.icon(
                               icon: const Icon(Icons.delete_outline),
                               label: const Text('Remove'),
@@ -330,18 +362,17 @@ class _EditBillScreenState extends State<EditBillScreen> {
                               ),
                             ),
                           ),
+                        ]
                       ],
                     ),
 
                     const SizedBox(height: 32),
                     ElevatedButton(
-                      onPressed: _saveBill,
+                      onPressed: _updateBill,
                       style: ElevatedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         textStyle: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                        ),
+                           fontSize: 18, fontWeight: FontWeight.bold),
                       ),
                       child: const Text('Update Bill'),
                     ),

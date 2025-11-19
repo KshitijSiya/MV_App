@@ -1,5 +1,11 @@
+// lib/main.dart
+// --- FULL FILE (Reverted AppBar Color) ---
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart'; // For kIsWeb
+import 'package:firebase_app_check/firebase_app_check.dart';
+
 import 'package:mv_app/features/auth/auth_gate.dart';
 import 'package:mv_app/firebase_options.dart';
 
@@ -8,8 +14,41 @@ void main() async {
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
+
+  // Only activate App Check on Mobile (Android/iOS) to avoid Web crash
+  if (!kIsWeb) {
+    await FirebaseAppCheck.instance.activate(
+      androidProvider: AndroidProvider.debug,
+      appleProvider: AppleProvider.debug,
+    );
+  }
+
   runApp(const MyApp());
 }
+
+// A beautiful, custom Peacock/Teal color
+const mySeedColor = Color(0xFF006A71);
+
+// Define the light theme using Material 3
+final lightTheme = ThemeData(
+  useMaterial3: true,
+  colorScheme: ColorScheme.fromSeed(
+    seedColor: mySeedColor,
+    brightness: Brightness.light,
+  ),
+  // --- REMOVED AppBarTheme to go back to default style ---
+);
+
+// Define the dark theme using Material 3
+final darkTheme = ThemeData(
+  useMaterial3: true,
+  brightness: Brightness.dark,
+  colorScheme: ColorScheme.fromSeed(
+    seedColor: mySeedColor,
+    brightness: Brightness.dark,
+  ),
+  // --- REMOVED AppBarTheme to go back to default style ---
+);
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
@@ -18,13 +57,11 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'MV App',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
-        useMaterial3: true,
-      ),
-      home: const AuthGate(),
       debugShowCheckedModeBanner: false,
+      theme: lightTheme,
+      darkTheme: darkTheme,
+      themeMode: ThemeMode.system,
+      home: const AuthGate(),
     );
   }
 }
-

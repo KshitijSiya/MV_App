@@ -42,7 +42,7 @@ class _EditBillScreenState extends State<EditBillScreen> {
     _amountController =
         TextEditingController(text: widget.bill.totalAmount.toString());
     _descriptionController =
-        TextEditingController(text: widget.bill.description ?? '');
+        TextEditingController(text: widget.bill.description);
     _selectedDate = widget.bill.receiptDate;
     _existingImageUrl = widget.bill.receiptUrl;
   }

@@ -1,10 +1,12 @@
 // lib/features/finance/screens/fund_management_screen.dart
-// --- THIS IS THE FULL, UPDATED FILE ---
+// --- FULL, UPDATED FILE ---
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:mv_app/features/auth/services/auth_service.dart';
 import 'package:mv_app/features/finance/models/fund_model.dart';
+import 'package:mv_app/features/finance/models/bill_model.dart';
+import 'package:mv_app/features/finance/models/bill_category_model.dart'; // Added for Dropdown
 import 'package:mv_app/features/finance/services/finance_service.dart';
 import 'package:uuid/uuid.dart';
 
@@ -22,13 +24,15 @@ class _FundManagementScreenState extends State<FundManagementScreen> {
 
   // Dialog for adding a new fund
   Future<void> _showAddFundDialog() async {
-    // Variables are now defined INSIDE the dialog
     final formKey = GlobalKey<FormState>();
     final amountController = TextEditingController();
+    final receivedFromController = TextEditingController();
+    final handledByController = TextEditingController();
+    
+    String? selectedCategory; // Store selected category
     DateTime selectedDate = DateTime.now();
     bool isLoading = false;
 
-    // Date picker helper inside the dialog
     void selectDate(BuildContext context, StateSetter setDialogState) async {
       final DateTime? picked = await showDatePicker(
         context: context,
@@ -73,7 +77,57 @@ class _FundManagementScreenState extends State<FundManagementScreen> {
                         return null;
                       },
                     ),
-                    // "Received From" field is removed
+                    const SizedBox(height: 16),
+                    
+                    // Cleaned up Text Fields (No "e.g.", No "Compulsory" text)
+                    TextFormField(
+                      controller: receivedFromController,
+                      decoration: const InputDecoration(
+                        labelText: 'Received From',
+                      ),
+                      validator: (val) =>
+                          val == null || val.isEmpty ? 'Required' : null,
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: handledByController,
+                      decoration: const InputDecoration(
+                        labelText: 'Handled By',
+                      ),
+                      validator: (val) =>
+                          val == null || val.isEmpty ? 'Required' : null,
+                    ),
+
+                    const SizedBox(height: 16),
+                    // Category Dropdown (Compulsory + Stream)
+                    StreamBuilder<List<BillCategory>>(
+                      stream: _financeService.getBillCategoriesStream(_currentYear),
+                      builder: (context, snapshot) {
+                        final categories = snapshot.data ?? [];
+                        // Create unique list + Extras
+                        final List<String> dropdownItems = categories.map((e) => e.name).toSet().toList();
+                        dropdownItems.add('Extras'); 
+
+                        return DropdownButtonFormField<String>(
+                          decoration: const InputDecoration(labelText: 'Category'),
+                          value: selectedCategory,
+                          items: dropdownItems.map((String value) {
+                            return DropdownMenuItem<String>(
+                              value: value,
+                              child: Text(value),
+                            );
+                          }).toList(),
+                          onChanged: (newValue) {
+                            setDialogState(() {
+                              selectedCategory = newValue;
+                            });
+                          },
+                          // Validation makes it compulsory
+                          validator: (val) => val == null || val.isEmpty ? 'Please select a category' : null,
+                        );
+                      },
+                    ),
+
                     const SizedBox(height: 16),
                     Row(
                       children: [
@@ -101,7 +155,6 @@ class _FundManagementScreenState extends State<FundManagementScreen> {
                       ? null
                       : () async {
                           if (formKey.currentState!.validate()) {
-                            // Get current user
                             final currentUser = _authService.getCurrentUser();
                             if (currentUser == null) {
                               if (mounted) {
@@ -114,23 +167,23 @@ class _FundManagementScreenState extends State<FundManagementScreen> {
                               return;
                             }
 
-                            // Set loading state
                             setDialogState(() {
                               isLoading = true;
                             });
 
-                            // Create new fund model
                             final newFund = FundModel(
                               id: const Uuid().v4(),
                               amount:
                                   double.tryParse(amountController.text) ?? 0.0,
                               dateReceived: selectedDate,
                               year: selectedDate.year,
-                              createdBy: currentUser.uid, // Fixed
+                              createdBy: currentUser.uid,
+                              receivedFrom: receivedFromController.text,
+                              handledBy: handledByController.text,
+                              category: selectedCategory, // Save selected category
                             );
                             await _financeService.addFund(fund: newFund);
 
-                            // Pop dialog
                             if (ctx.mounted) {
                               Navigator.of(ctx).pop();
                             }
@@ -194,53 +247,283 @@ class _FundManagementScreenState extends State<FundManagementScreen> {
     );
   }
 
+  // --- CHART WIDGET HELPER ---
+  Widget _buildBudgetChart(
+      double totalFunds, double cashSpent, double pendingDues) {
+    
+    // We calculate "Used" just for the ratio bars
+    double totalUsed = cashSpent + pendingDues;
+    
+    // Prevent division by zero
+    double maxVal = (totalFunds > totalUsed) ? totalFunds : totalUsed;
+    if (maxVal == 0) maxVal = 1;
+
+    // Calculate Ratios for Bar 1 (Capacity)
+    double fundsFactor = totalFunds / maxVal;
+
+    // Calculate Ratios for Bar 2 (Usage Composition)
+    double spentFactor = cashSpent / maxVal;
+    double pendingFactor = pendingDues / maxVal;
+    // Balance fills the rest if funds > used
+    double balanceFactor = (totalFunds - totalUsed) / maxVal;
+    if (balanceFactor < 0) balanceFactor = 0;
+
+    return Container(
+      margin: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey.withOpacity(0.2)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Budget Health',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          const SizedBox(height: 12),
+
+          // Bar 1: Total Capacity (Green Theme)
+          Row(
+            children: [
+              SizedBox(
+                  width: 80,
+                  child: Text('Total Funds',
+                      style: TextStyle(color: Colors.grey[600], fontSize: 12))),
+              Expanded(
+                child: Stack(
+                  children: [
+                    // Background rail
+                    Container(
+                        height: 12,
+                        decoration: BoxDecoration(
+                            color: Colors.grey[200],
+                            borderRadius: BorderRadius.circular(6))),
+                    // Fill
+                    FractionallySizedBox(
+                      widthFactor: fundsFactor.clamp(0.0, 1.0),
+                      child: Container(
+                          height: 12,
+                          decoration: BoxDecoration(
+                              color: const Color(0xFF006A71),
+                              borderRadius: BorderRadius.circular(6))),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                  width: 60,
+                  child: Text('₹${totalFunds.toStringAsFixed(0)}',
+                      style: const TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.bold),
+                      textAlign: TextAlign.end)),
+            ],
+          ),
+
+          const SizedBox(height: 12),
+
+          // Bar 2: Usage Composition (Stacked: Blue + Red + Green)
+          Row(
+            children: [
+              SizedBox(
+                  width: 80,
+                  child: Text('Usage',
+                      style: TextStyle(color: Colors.grey[600], fontSize: 12))),
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: Row(
+                    children: [
+                      // 1. Spent (Blue)
+                      if (spentFactor > 0)
+                        Flexible(
+                            flex: (spentFactor * 100).toInt(),
+                            child: Container(height: 12, color: Colors.blue)),
+                      // 2. Pending (Red)
+                      if (pendingFactor > 0)
+                        Flexible(
+                            flex: (pendingFactor * 100).toInt(),
+                            child: Container(height: 12, color: Colors.red)),
+                      // 3. Balance (Light Green) - Shows remaining capacity
+                      if (balanceFactor > 0)
+                        Flexible(
+                            flex: (balanceFactor * 100).toInt(),
+                            child: Container(
+                                height: 12, color: Colors.greenAccent[400])),
+                      // Spacer if bar is smaller than max width
+                      if ((1.0 - spentFactor - pendingFactor - balanceFactor) >
+                          0.01)
+                        Spacer(
+                            flex: ((1.0 -
+                                    spentFactor -
+                                    pendingFactor -
+                                    balanceFactor) *
+                                    100)
+                                .toInt()),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                  width: 60,
+                  child: Text(
+                      // CHANGED: Displays Cash Balance (Funds - Spent)
+                      '₹${(totalFunds - cashSpent).toStringAsFixed(0)}',
+                      style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          // CHANGED: Theme aware color (Black/White)
+                          color: Theme.of(context).colorScheme.onSurface),
+                      textAlign: TextAlign.end)),
+            ],
+          ),
+
+          // Legend
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              _legendItem(Colors.blue, 'Spent'),
+              const SizedBox(width: 12),
+              _legendItem(Colors.red, 'Pending'),
+              const SizedBox(width: 12),
+              _legendItem(Colors.greenAccent[400]!, 'Balance'),
+            ],
+          )
+        ],
+      ),
+    );
+  }
+
+  Widget _legendItem(Color color, String label) {
+    return Row(children: [
+      Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+      const SizedBox(width: 4),
+      Text(label, style: const TextStyle(fontSize: 10)),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: Text('Fund Management $_currentYear'),
       ),
+      // --- NESTED STREAMS FOR CHART DATA ---
       body: StreamBuilder<List<FundModel>>(
         stream: _financeService.getFundsStream(_currentYear),
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            print('!!! FUND_MANAGEMENT_SCREEN ERROR: ${snapshot.error}');
-            return Center(child: Text('Error loading funds: ${snapshot.error}'));
-          }
-          if (snapshot.connectionState == ConnectionState.waiting) {
+        builder: (context, fundSnapshot) {
+          if (fundSnapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
-          if (!snapshot.hasData || snapshot.data!.isEmpty) {
-            return const Center(child: Text('No funds added for this year.'));
+          if (fundSnapshot.hasError) {
+            return Center(child: Text('Error: ${fundSnapshot.error}'));
           }
 
-          final funds = snapshot.data!;
+          final funds = fundSnapshot.data ?? [];
+          final double totalFunds =
+              funds.fold(0.0, (sum, item) => sum + item.amount);
 
-          return ListView.builder(
-            itemCount: funds.length,
-            itemBuilder: (context, index) {
-              final fund = funds[index];
-              return ListTile(
-                // --- MODIFIED ---
-                title: Text('₹${fund.amount.toStringAsFixed(0)}'),
-                subtitle: Text(DateFormat.yMMMMd().format(fund.dateReceived)),
-                // --- MODIFIED: Replaced Row with PopupMenuButton ---
-                trailing: PopupMenuButton<String>(
-                  onSelected: (value) {
-                    if (value == 'delete') {
-                      _showDeleteConfirmDialog(fund);
-                    }
-                  },
-                  itemBuilder: (BuildContext context) => [
-                    const PopupMenuItem(
-                      value: 'delete',
-                      child: Text('Delete'),
+          // Inner Stream: Bills (Required to calculate Usage for chart)
+          return StreamBuilder<List<BillModel>>(
+              stream: _financeService.getAllBillsStream(_currentYear),
+              builder: (context, billSnapshot) {
+                final bills = billSnapshot.data ?? [];
+
+                // Calculate for Chart
+                final double cashSpent = bills
+                    .where((b) => !b.isReimbursement)
+                    .fold(0.0, (sum, item) => sum + item.totalAmount);
+                final double pendingDues = bills
+                    .where((b) => b.isReimbursement)
+                    .fold(0.0, (sum, item) => sum + item.totalAmount);
+
+                return Column(
+                  children: [
+                    // 1. The New Budget Chart
+                    _buildBudgetChart(totalFunds, cashSpent, pendingDues),
+
+                    // 2. The List of Funds
+                    Expanded(
+                      child: funds.isEmpty
+                          ? const Center(
+                              child: Text('No funds added for this year.'))
+                          : ListView.builder(
+                              itemCount: funds.length,
+                              itemBuilder: (context, index) {
+                                final fund = funds[index];
+                                return ListTile(
+                                  // CHANGED: Title shows Amount + Category Pill
+                                  title: Row(
+                                    children: [
+                                      Text(
+                                          '₹${fund.amount.toStringAsFixed(0)}',
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.bold)),
+                                      const SizedBox(width: 8),
+                                      if (fund.category != null)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 8, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .primaryContainer,
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                          ),
+                                          child: Text(
+                                            fund.category!,
+                                            style: TextStyle(
+                                                fontSize: 12,
+                                                color: Theme.of(context)
+                                                    .colorScheme
+                                                    .onPrimaryContainer),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  // CHANGED: Subtitle format
+                                  subtitle: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text('From: ${fund.receivedFrom}',
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w500)),
+                                      Text(
+                                        '${DateFormat.yMMMd().format(fund.dateReceived)} • Handled by: ${fund.handledBy}',
+                                        style: TextStyle(
+                                            fontSize: 12,
+                                            color: Colors.grey[600]),
+                                      ),
+                                    ],
+                                  ),
+                                  trailing: PopupMenuButton<String>(
+                                    onSelected: (value) {
+                                      if (value == 'delete') {
+                                        _showDeleteConfirmDialog(fund);
+                                      }
+                                    },
+                                    itemBuilder: (BuildContext context) => [
+                                      const PopupMenuItem(
+                                        value: 'delete',
+                                        child: Text('Delete'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
                     ),
                   ],
-                ),
-              );
-            },
-          );
+                );
+              });
         },
       ),
       floatingActionButton: FloatingActionButton(

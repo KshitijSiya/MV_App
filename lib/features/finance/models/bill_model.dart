@@ -1,3 +1,5 @@
+// lib/features/finance/models/bill_model.dart
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 class BillModel {
@@ -7,11 +9,18 @@ class BillModel {
   final DateTime receiptDate;
   final String description;
   final String createdBy;
-  final String? imageUrl; // Can be null if no image is uploaded
+  final String? receiptUrl; // Cloudinary URL
+  final String? storagePath; // Legacy Firebase path (can be null)
   final bool isDeleted;
   final int year;
-  final String? receiptUrl;
-  final String? storagePath;
+  
+  // --- NEW FIELDS ---
+  final String? paidBy; // e.g. "Sanket" (Optional)
+  final bool isReimbursement; // true = Pending, false = Paid from Fund
+
+  // Legacy field support (imageUrl) is handled in UI, not strictly needed here 
+  // if we migrate fully, but kept for safety in toMap/fromFirestore if you wish.
+  final String? imageUrl; 
 
   BillModel({
     required this.id,
@@ -20,14 +29,15 @@ class BillModel {
     required this.receiptDate,
     this.description = '',
     required this.createdBy,
+    this.receiptUrl,
+    this.storagePath,
     this.imageUrl,
     this.isDeleted = false,
     required this.year,
-    this.receiptUrl,
-    this.storagePath,
+    this.paidBy,
+    this.isReimbursement = false, // Default to Paid from Fund
   });
 
-  // Convert a BillModel into a Map
   Map<String, dynamic> toMap() {
     return {
       'id': id,
@@ -36,15 +46,17 @@ class BillModel {
       'receiptDate': Timestamp.fromDate(receiptDate),
       'description': description,
       'createdBy': createdBy,
+      'receiptUrl': receiptUrl,
+      'storagePath': storagePath,
       'imageUrl': imageUrl,
       'isDeleted': isDeleted,
       'year': year,
-      'receiptUrl': receiptUrl,
-      'storagePath': storagePath,
+      // New Fields
+      'paidBy': paidBy,
+      'isReimbursement': isReimbursement,
     };
   }
 
-  // Create a BillModel from a Firestore document
   factory BillModel.fromFirestore(DocumentSnapshot doc) {
     Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
     return BillModel(
@@ -54,11 +66,14 @@ class BillModel {
       receiptDate: (data['receiptDate'] as Timestamp).toDate(),
       description: data['description'] ?? '',
       createdBy: data['createdBy'] ?? '',
+      receiptUrl: data['receiptUrl'],
+      storagePath: data['storagePath'],
       imageUrl: data['imageUrl'],
       isDeleted: data['isDeleted'] ?? false,
       year: data['year'] ?? (data['receiptDate'] as Timestamp).toDate().year,
-      receiptUrl: data['receiptUrl'],
-      storagePath: data['storagePath'],
+      // New Fields (Handle nulls for old bills)
+      paidBy: data['paidBy'],
+      isReimbursement: data['isReimbursement'] ?? false,
     );
   }
 }

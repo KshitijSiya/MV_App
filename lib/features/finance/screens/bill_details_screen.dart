@@ -1,5 +1,5 @@
 // lib/features/finance/screens/bill_details_screen.dart
-// --- WITH 'use_build_context_synchronously' FIXES ---
+// --- WEB-COMPATIBLE + IMAGE DISPLAY FIX ---
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -24,7 +24,7 @@ class BillDetailsScreen extends StatelessWidget {
           MaterialPageRoute(
             builder: (context) => EditBillScreen(
               bill: bill,
-              categoryId: categoryId, // This is correct
+              categoryId: categoryId,
             ),
           ),
         );
@@ -84,8 +84,10 @@ class BillDetailsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // ... The rest of your build method (which is correct) ...
-    // (Pasting the rest of the file for completeness)
+    // 1. DETERMINE WHICH URL TO USE (Cloudinary > Firebase > Null)
+    final String? displayUrl = bill.receiptUrl ?? bill.imageUrl;
+    final bool hasImage = displayUrl != null && displayUrl.isNotEmpty;
+
     return Scaffold(
       appBar: AppBar(
         title: Text(bill.title),
@@ -126,6 +128,21 @@ class BillDetailsScreen extends StatelessWidget {
               ),
               subtitle: const Text('Total Amount'),
             ),
+
+            if (bill.paidBy != null && bill.paidBy!.isNotEmpty)
+              ListTile(
+                leading: const Icon(Icons.person, color: Colors.purple),
+                title: Text(bill.paidBy!),
+                subtitle: const Text('Paid By'),
+              ),
+
+            if (bill.paidBy != null && bill.paidBy!.isNotEmpty)
+              ListTile(
+                leading: const Icon(Icons.person, color: Colors.purple),
+                title: Text(bill.paidBy!),
+                subtitle: const Text('Paid By'),
+              ),
+            
             if (bill.description.isNotEmpty)
               ListTile(
                 leading: const Icon(Icons.description, color: Colors.orange),
@@ -142,11 +159,13 @@ class BillDetailsScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
-            (bill.imageUrl != null && bill.imageUrl!.isNotEmpty)
+            
+            // --- UPDATED IMAGE DISPLAY LOGIC ---
+            hasImage
                 ? ClipRRect(
                     borderRadius: BorderRadius.circular(12),
                     child: Image.network(
-                      bill.imageUrl!,
+                      displayUrl,
                       fit: BoxFit.cover,
                       width: double.infinity,
                       loadingBuilder: (context, child, loadingProgress) {

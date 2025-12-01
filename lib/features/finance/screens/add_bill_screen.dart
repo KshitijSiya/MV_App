@@ -1,15 +1,17 @@
 // lib/features/finance/screens/add_bill_screen.dart
-// --- WEB-COMPATIBLE + ORIGINAL UI ---
+// --- WEB-COMPATIBLE + CLOUDINARY INTEGRATION ---
 
 import 'package:flutter/foundation.dart'; // For kIsWeb & Uint8List
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_storage/firebase_storage.dart';
+// REMOVED: import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:mv_app/features/finance/models/bill_model.dart';
 import 'package:mv_app/features/finance/models/bill_category_model.dart';
+// ADDED: Import your storage service
+import 'package:mv_app/features/finance/services/storage_service.dart';
 
 class AddBillScreen extends StatefulWidget {
   final BillCategory category;
@@ -25,7 +27,12 @@ class _AddBillScreenState extends State<AddBillScreen> {
   final _titleController = TextEditingController();
   final _amountController = TextEditingController();
   final _descriptionController = TextEditingController();
+  final _paidByController = TextEditingController();
+  bool _isReimbursement = false;
   DateTime _selectedDate = DateTime.now();
+
+  // ADDED: Instance of StorageService
+  final StorageService _storageService = StorageService();
   
   XFile? _pickedImage; // Web-safe file type
   bool _isLoading = false;
@@ -108,7 +115,7 @@ class _AddBillScreenState extends State<AddBillScreen> {
     }
   }
 
-  // --- 2. WEB-SAFE SAVE ---
+  // --- 2. WEB-SAFE SAVE (Updated for Cloudinary) ---
   Future<void> _saveBill() async {
     if (!_formKey.currentState!.validate()) {
       return;
@@ -131,24 +138,14 @@ class _AddBillScreenState extends State<AddBillScreen> {
 
     try {
       String? imageUrl;
-      String? imagePath;
+      // Note: We don't use 'imagePath' for Cloudinary like we did for Firebase Storage
 
       if (_pickedImage != null) {
-        // 1. Create unique path
-        final String fileName =
-            '${DateTime.now().millisecondsSinceEpoch}_${_pickedImage!.name}';
-        final String path = 'receipts/$currentYear/$currentCategoryId/$fileName';
-        imagePath = path;
+        // 1. Create unique ID for the image
+        final String billImageId = '${DateTime.now().millisecondsSinceEpoch}_${currentUser.uid}';
 
-        final Reference storageRef =
-            FirebaseStorage.instance.ref().child(imagePath);
-
-        // 2. Upload using BYTES (Web-Safe)
-        final Uint8List imageBytes = await _pickedImage!.readAsBytes();
-        await storageRef.putData(imageBytes, SettableMetadata(contentType: 'image/jpeg'));
-
-        // 3. Get URL
-        imageUrl = await storageRef.getDownloadURL();
+        // 2. Upload using Cloudinary Service
+        imageUrl = await _storageService.uploadReceiptImage(_pickedImage!, billImageId);
       }
 
       // 4. Create Bill Model
@@ -162,7 +159,9 @@ class _AddBillScreenState extends State<AddBillScreen> {
         createdBy: currentUser.uid,
         isDeleted: false,
         receiptUrl: imageUrl,
-        storagePath: imagePath,
+        storagePath: null,
+        paidBy: _paidByController.text.isEmpty ? null : _paidByController.text,
+        isReimbursement: _isReimbursement,
       );
 
       // 5. Save to Firestore
@@ -267,10 +266,37 @@ class _AddBillScreenState extends State<AddBillScreen> {
                         return null;
                       },
                     ),
+
+                    const SizedBox(height: 16),
+                    // 1. Payment Status Switch
+                    SwitchListTile(
+                      title: Text(
+                        _isReimbursement ? 'Reimbursement Pending' : 'Paid from Fund',
+                        style: TextStyle(
+                          color: _isReimbursement ? Colors.red : Colors.green,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      value: _isReimbursement,
+                      onChanged: (val) {
+                        setState(() {
+                          _isReimbursement = val;
+                        });
+                      },
+                    ),
+                    
+                    // 2. Paid By Field (Optional)
+                    TextFormField(
+                      controller: _paidByController,
+                      decoration: const InputDecoration(
+                        labelText: 'Paid By (Optional)',
+                      ),
+                    ),
+
                     TextFormField(
                       controller: _descriptionController,
                       decoration:
-                          const InputDecoration(labelText: 'Description'),
+                          const InputDecoration(labelText: 'Description (Optional)'),
                       maxLines: 3,
                     ),
                     const SizedBox(height: 16),
@@ -296,7 +322,7 @@ class _AddBillScreenState extends State<AddBillScreen> {
                     TextButton.icon(
                       icon: const Icon(Icons.camera_alt),
                       label: Text(_pickedImage == null
-                          ? 'Upload Receipt'
+                          ? 'Upload Receipt (Optional)'
                           : 'Change Receipt'),
                       onPressed: _showImageSourceDialog,
                     ),

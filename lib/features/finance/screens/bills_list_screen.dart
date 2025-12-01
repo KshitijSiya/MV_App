@@ -153,9 +153,15 @@ class _BillsListScreenState extends State<BillsListScreen> {
               }
 
               final bills = snapshot.data!;
-              // Calculate total spent for this category
-              final double totalSpent =
-                  bills.fold(0.0, (sum, item) => sum + item.totalAmount);
+              // 1. Cash Spent (Paid from Fund)
+              final double cashSpent = bills
+                  .where((b) => !b.isReimbursement)
+                  .fold(0.0, (sum, item) => sum + item.totalAmount);
+
+              // 2. Pending Dues (Reimbursement Pending)
+              final double pendingDues = bills
+                  .where((b) => b.isReimbursement)
+                  .fold(0.0, (sum, item) => sum + item.totalAmount);
 
               return Column(
                 children: [
@@ -164,14 +170,31 @@ class _BillsListScreenState extends State<BillsListScreen> {
                     margin: const EdgeInsets.all(16),
                     child: Padding(
                       padding: const EdgeInsets.all(16.0),
-                      child: Center(
-                        child: Text(
-                          'Total Spent: ${_currencyFormat.format(totalSpent)}',
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceAround,
+                        children: [
+                          Column(
+                            children: [
+                              Text(
+                                _currencyFormat.format(cashSpent),
+                                style: const TextStyle(
+                                    fontSize: 18, fontWeight: FontWeight.bold, color: Colors.green),
+                              ),
+                              const Text('Cash Spent'),
+                            ],
                           ),
-                        ),
+                          Container(height: 30, width: 1, color: Colors.grey), // Divider
+                          Column(
+                            children: [
+                              Text(
+                                _currencyFormat.format(pendingDues),
+                                style: const TextStyle(
+                                    fontSize: 18, fontWeight: FontWeight.bold, color: Colors.red),
+                              ),
+                              const Text('Pending Dues'),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
                   ),

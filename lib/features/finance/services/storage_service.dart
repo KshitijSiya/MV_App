@@ -1,17 +1,23 @@
 // lib/features/finance/services/storage_service.dart
-// --- WEB-COMPATIBLE VERSION ---
+// --- CLOUDINARY VERSION (NO CREDIT CARD REQUIRED) ---
 
-import 'dart:typed_data'; // Required for Uint8List
-import 'package:firebase_storage/firebase_storage.dart';
+import 'dart:typed_data';
+import 'package:cloudinary_public/cloudinary_public.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:uuid/uuid.dart';
 
 class StorageService {
-  final FirebaseStorage _storage = FirebaseStorage.instance;
+  // Replace these strings with YOUR values from the Cloudinary Dashboard
+  final String _cloudName = 'dfvst2rac'; 
+  final String _uploadPreset = 'mv_app_preset'; 
+
+  late final CloudinaryPublic _cloudinary;
   final ImagePicker _imagePicker = ImagePicker();
 
+  StorageService() {
+    _cloudinary = CloudinaryPublic(_cloudName, _uploadPreset, cache: false);
+  }
+
   /// Picks an image from the user's gallery.
-  /// Returns null if no image is selected.
   Future<XFile?> pickImage() async {
     try {
       final XFile? file =
@@ -23,57 +29,44 @@ class StorageService {
     }
   }
 
-  /// Uploads the selected receipt image to Firebase Storage.
-  /// [file] is the image file from image_picker
-  /// [billId] is the unique ID of the bill this receipt belongs to
-  /// Returns the public download URL of the uploaded image.
+  /// Uploads the receipt to Cloudinary.
+  /// [file] is the image file.
+  /// [billId] is used for the folder/tag (optional, but good for organization).
   Future<String> uploadReceiptImage(XFile file, String billId) async {
     try {
-      // Create a unique file name to avoid overwrites
-      final String fileExtension = file.name.split('.').last;
-      final String fileName = '${const Uuid().v4()}.$fileExtension';
-
-      // Create a reference to the path you want to upload to
-      final Reference ref =
-          _storage.ref().child('receipts').child(billId).child(fileName);
-
-      // --- WEB FIX START ---
-      // Instead of using File(file.path) which crashes Web,
-      // we read the file as bytes and upload the data.
-      // This works universally on Mobile and Web.
-      final Uint8List fileBytes = await file.readAsBytes();
+      // 1. Prepare the file for upload
+      // CloudinaryFile.fromFile works for Mobile
+      // CloudinaryFile.fromByteData works for Web
       
-      final UploadTask uploadTask = ref.putData(
-        fileBytes, 
-        SettableMetadata(contentType: 'image/jpeg'), // Helps browser display it correctly
+      CloudinaryResponse response;
+
+      // We use bytes to be 100% Web Compatible + Mobile Compatible
+      Uint8List bytes = await file.readAsBytes();
+
+      response = await _cloudinary.uploadFile(
+        CloudinaryFile.fromBytesData(
+          bytes,
+          identifier: billId, // This acts as the file name
+          folder: 'receipts', // Keeps your cloud organized
+          resourceType: CloudinaryResourceType.Image,
+        ),
       );
-      // --- WEB FIX END ---
 
-      // Wait for the upload to complete
-      final TaskSnapshot snapshot = await uploadTask;
-
-      // Get the download URL
-      final String downloadUrl = await snapshot.ref.getDownloadURL();
-
-      return downloadUrl;
+      // 2. Return the Secure URL (https link)
+      return response.secureUrl;
     } catch (e) {
-      print('Error uploading receipt image: $e');
+      print('Error uploading to Cloudinary: $e');
       rethrow;
     }
   }
 
-  /// Deletes a receipt image from Firebase Storage.
-  /// Used if an edit fails or a bill is permanently deleted.
+  /// Deleting is harder with Unsigned uploads for security reasons.
+  /// Usually, we just ignore deleting for simple apps, or you delete manually 
+  /// on the Cloudinary dashboard if you really need space.
   Future<void> deleteReceiptImage(String imageUrl) async {
-    try {
-      // Get reference from the URL
-      final Reference ref = _storage.refFromURL(imageUrl);
-
-      // Delete the file
-      await ref.delete();
-    } catch (e) {
-      // We can silently fail here if the image doesn't exist
-      print('Error deleting image: $e');
-    }
+    // For now, we do nothing. 
+    // Cloudinary "Unsigned" API usually doesn't allow deletion from the app 
+    // to prevent hackers from deleting your whole database.
+    print("Skipping deletion for Cloudinary (Safe mode)");
   }
 }

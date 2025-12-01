@@ -1,13 +1,15 @@
 // lib/features/finance/screens/edit_bill_screen.dart
-// --- WEB-COMPATIBLE + ORIGINAL UI ---
+// --- WEB-COMPATIBLE + CLOUDINARY INTEGRATION ---
 
 import 'package:flutter/foundation.dart'; // For kIsWeb & Uint8List
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_storage/firebase_storage.dart';
+// REMOVED: import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:mv_app/features/finance/models/bill_model.dart';
+// ADDED: Import your storage service
+import 'package:mv_app/features/finance/services/storage_service.dart';
 
 class EditBillScreen extends StatefulWidget {
   final BillModel bill;
@@ -28,7 +30,12 @@ class _EditBillScreenState extends State<EditBillScreen> {
   late TextEditingController _titleController;
   late TextEditingController _amountController;
   late TextEditingController _descriptionController;
+  late TextEditingController _paidByController;
+  late bool _isReimbursement;
   late DateTime _selectedDate;
+
+  // ADDED: Instance of StorageService
+  final StorageService _storageService = StorageService();
 
   XFile? _newImage;
   String? _existingImageUrl;
@@ -43,6 +50,8 @@ class _EditBillScreenState extends State<EditBillScreen> {
         TextEditingController(text: widget.bill.totalAmount.toString());
     _descriptionController =
         TextEditingController(text: widget.bill.description);
+    _paidByController = TextEditingController(text: widget.bill.paidBy ?? '');
+    _isReimbursement = widget.bill.isReimbursement;
     _selectedDate = widget.bill.receiptDate;
     _existingImageUrl = widget.bill.receiptUrl;
   }
@@ -52,6 +61,7 @@ class _EditBillScreenState extends State<EditBillScreen> {
     _titleController.dispose();
     _amountController.dispose();
     _descriptionController.dispose();
+    _paidByController.dispose();
     super.dispose();
   }
 
@@ -133,7 +143,7 @@ class _EditBillScreenState extends State<EditBillScreen> {
     }
   }
 
-  // --- 2. WEB-SAFE SAVE ---
+  // --- 2. WEB-SAFE SAVE (Updated for Cloudinary) ---
   Future<void> _updateBill() async {
     if (!_formKey.currentState!.validate()) {
       return;
@@ -145,39 +155,24 @@ class _EditBillScreenState extends State<EditBillScreen> {
 
     try {
       String? imageUrl = widget.bill.receiptUrl;
+      // We don't use old storagePath logic here because we don't delete from Firebase anymore.
+      // We'll just set the new path to null if we change it.
       String? storagePath = widget.bill.storagePath;
 
       // CASE A: User picked a NEW image
       if (_newImage != null) {
-        // 1. Delete old image if exists
-        if (storagePath != null) {
-          try {
-            await FirebaseStorage.instance.ref().child(storagePath).delete();
-          } catch (e) {
-            print('Error deleting old image: $e');
-          }
-        }
-
-        // 2. Upload new image (Web-safe bytes)
-        final String fileName =
-            '${DateTime.now().millisecondsSinceEpoch}_${_newImage!.name}';
-        storagePath = 'receipts/${widget.bill.year}/${widget.categoryId}/$fileName';
+        // Upload new image to Cloudinary
+        // Use bill ID (or generic name) for ID
+        final String billImageId = '${DateTime.now().millisecondsSinceEpoch}_${widget.bill.id}';
         
-        final Reference ref = FirebaseStorage.instance.ref().child(storagePath);
-        final Uint8List imageBytes = await _newImage!.readAsBytes();
-        await ref.putData(imageBytes, SettableMetadata(contentType: 'image/jpeg'));
+        imageUrl = await _storageService.uploadReceiptImage(_newImage!, billImageId);
 
-        imageUrl = await ref.getDownloadURL();
+        // Reset storage path since it's no longer on Firebase
+        storagePath = null;
       } 
       // CASE B: User removed existing image
       else if (_isDeletingImage) {
-         if (storagePath != null) {
-          try {
-            await FirebaseStorage.instance.ref().child(storagePath).delete();
-          } catch (e) {
-            print('Error deleting old image: $e');
-          }
-        }
+        // Just clear the references. We skip deleting from Cloud (Safe Mode).
         imageUrl = null;
         storagePath = null;
       }
@@ -195,6 +190,8 @@ class _EditBillScreenState extends State<EditBillScreen> {
         isDeleted: widget.bill.isDeleted,
         receiptUrl: imageUrl,
         storagePath: storagePath,
+        paidBy: _paidByController.text.isEmpty ? null : _paidByController.text,
+        isReimbursement: _isReimbursement,
       );
 
       await FirebaseFirestore.instance
@@ -307,10 +304,28 @@ class _EditBillScreenState extends State<EditBillScreen> {
                         return null;
                       },
                     ),
+
+                    const SizedBox(height: 16),
+                    SwitchListTile(
+                      title: Text(
+                        _isReimbursement ? 'Reimbursement Pending' : 'Paid from Fund',
+                        style: TextStyle(
+                          color: _isReimbursement ? Colors.red : Colors.green,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      value: _isReimbursement,
+                      onChanged: (val) => setState(() => _isReimbursement = val),
+                    ),
+                    TextFormField(
+                      controller: _paidByController,
+                      decoration: const InputDecoration(labelText: 'Paid By (Optional)'),
+                    ),
+
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: _descriptionController,
-                      decoration: const InputDecoration(labelText: 'Description'),
+                      decoration: const InputDecoration(labelText: 'Description (Optional)'),
                       maxLines: 3,
                     ),
                     const SizedBox(height: 16),
@@ -331,7 +346,7 @@ class _EditBillScreenState extends State<EditBillScreen> {
                     const SizedBox(height: 20),
                     
                     const Text(
-                      'Receipt',
+                      'Receipt (Optional)',
                       style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
                     ),
                     const SizedBox(height: 8),

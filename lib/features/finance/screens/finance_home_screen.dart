@@ -1,5 +1,5 @@
 // lib/features/finance/screens/finance_home_screen.dart
-// --- THIS IS THE FULL, UPDATED FILE ---
+// --- FULL FILE: CASH BOX LOGIC UPDATE ---
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -23,9 +23,13 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
   final NumberFormat _currencyFormat =
       NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
 
-  // Helper widget to build the summary card
-  Widget _buildSummaryCard(BuildContext context, double totalFunds, double totalSpent) {
-    final double balance = totalFunds - totalSpent;
+  // --- UPDATED SUMMARY CARD (Shows 4 Metrics) ---
+  Widget _buildSummaryCard(BuildContext context, double totalFunds,
+      double cashSpent, double pendingDues) {
+    
+    // CASH BOX LOGIC: Balance is money in box minus money physically taken out.
+    // Pending dues are liabilities, they haven't left the box yet.
+    final double currentBalance = totalFunds - cashSpent;
 
     return InkWell(
       onTap: () {
@@ -40,15 +44,48 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
         margin: const EdgeInsets.all(16),
         child: Padding(
           padding: const EdgeInsets.all(16.0),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
+          child: Column(
             children: [
-              _buildSummaryColumn(
-                  context, _currencyFormat.format(totalFunds), 'Total Funds'),
-              _buildSummaryColumn(
-                  context, _currencyFormat.format(totalSpent), 'Spent'),
-              _buildSummaryColumn(
-                  context, _currencyFormat.format(balance), 'Balance', isBalance: true),
+              // Row 1: The "Asset" Numbers (Funds & Cash in Hand)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  _buildSummaryColumn(
+                    context, 
+                    _currencyFormat.format(totalFunds), 
+                    'Total Funds'
+                  ),
+                  _buildSummaryColumn(
+                    context, 
+                    _currencyFormat.format(currentBalance), 
+                    'Cash Balance',
+                    isBalance: true
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              const Divider(),
+              const SizedBox(height: 16),
+              
+              // Row 2: The "Expense/Liability" Numbers
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  // Actual cash gone
+                  _buildSummaryColumn(
+                    context, 
+                    _currencyFormat.format(cashSpent), 
+                    'Cash Spent'
+                  ),
+                  // Debt/Liabilities
+                  _buildSummaryColumn(
+                    context, 
+                    _currencyFormat.format(pendingDues), 
+                    'To Be Paid', 
+                    isColorRed: true
+                  ),
+                ],
+              ),
             ],
           ),
         ),
@@ -57,18 +94,18 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
   }
 
   Widget _buildSummaryColumn(BuildContext context, String amount, String label,
-      {bool isBalance = false}) {
+      {bool isBalance = false, bool isColorRed = false}) {
     final theme = Theme.of(context);
     
-    // Use theme-aware colors. 'onSurface' is black in light mode and white in dark mode.
-    Color amountColor;
+    // Determine Color
+    Color amountColor = theme.colorScheme.onSurface; // Default text color
 
     if (isBalance) {
       final double balanceValue =
           double.tryParse(amount.replaceAll(RegExp(r'[₹,]'), '')) ?? 0;
       amountColor = balanceValue >= 0 ? Colors.green : Colors.red;
-    } else {
-      amountColor = theme.colorScheme.onSurface; // This fixes the black text
+    } else if (isColorRed) {
+      amountColor = Colors.red;
     }
 
     return Column(
@@ -84,7 +121,6 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
         const SizedBox(height: 4),
         Text(
           label,
-          // Use the secondary text color from the theme
           style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
         ),
       ],
@@ -94,11 +130,10 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
   // --- Dialog for ADDING a new category ---
   void _showAddCategoryDialog() {
     final TextEditingController nameController = TextEditingController();
-    bool isLoading = false; // For the loading state
+    bool isLoading = false;
 
     showDialog(
       context: context,
-      // Use StatefulBuilder to manage the dialog's own state
       builder: (ctx) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
@@ -111,28 +146,23 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
               ),
               actions: [
                 TextButton(
-                  // Disable button while loading
                   onPressed: isLoading ? null : () => Navigator.of(ctx).pop(),
                   child: const Text('Cancel'),
                 ),
                 TextButton(
-                  // Show loading spinner or text
                   onPressed: isLoading
                       ? null
                       : () async {
                           if (nameController.text.isNotEmpty) {
-                            // 1. Set loading state
                             setDialogState(() {
                               isLoading = true;
                             });
 
-                            // 2. Do the work
                             await _financeService.addBillCategory(
                               year: _currentYear,
                               categoryName: nameController.text,
                             );
 
-                            // 3. Pop the dialog (check if mounted)
                             if (ctx.mounted) {
                               Navigator.of(ctx).pop();
                             }
@@ -154,24 +184,20 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
     );
   }
 
-  // NOTE: Edit and Delete dialogs have been removed from this file.
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        // This line removes the stray icon
         automaticallyImplyLeading: false,
         title: Text('Finance Overview $_currentYear'),
       ),
       body: Column(
         children: [
-          // 1. Summary Card
+          // 1. Summary Card with Nested Streams
           StreamBuilder<List<FundModel>>(
             stream: _financeService.getFundsStream(_currentYear),
             builder: (context, fundSnapshot) {
               if (fundSnapshot.hasError) {
-                print('!!! FUNDS STREAM ERROR: ${fundSnapshot.error}');
                 return const Center(child: Text('Error loading funds'));
               }
 
@@ -182,21 +208,29 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
                 stream: _financeService.getAllBillsStream(_currentYear),
                 builder: (context, billSnapshot) {
                   if (billSnapshot.hasError) {
-                    print('!!! ALL BILLS STREAM ERROR: ${billSnapshot.error}');
                     return const Center(
-                        child: Text(
-                            'Error loading bills. Check Firebase index.'));
+                        child: Text('Error loading bills. Check Index.'));
                   }
 
-                  final double totalSpent = (billSnapshot.data ?? [])
+                  // --- NEW MATH LOGIC ---
+                  final bills = billSnapshot.data ?? [];
+
+                  // 1. Cash Spent: Only bills marked "Paid from Fund" (Green)
+                  final double cashSpent = bills
+                      .where((b) => !b.isReimbursement)
+                      .fold(0.0, (sum, item) => sum + item.totalAmount);
+
+                  // 2. Pending: Only bills marked "Reimbursement Pending" (Red)
+                  final double pendingDues = bills
+                      .where((b) => b.isReimbursement)
                       .fold(0.0, (sum, item) => sum + item.totalAmount);
 
                   if (fundSnapshot.connectionState == ConnectionState.waiting ||
                       billSnapshot.connectionState == ConnectionState.waiting) {
-                    return _buildSummaryCard(context, 0, 0); // Show 0s while loading
+                    return _buildSummaryCard(context, 0, 0, 0);
                   }
 
-                  return _buildSummaryCard(context, totalFunds, totalSpent);
+                  return _buildSummaryCard(context, totalFunds, cashSpent, pendingDues);
                 },
               );
             },
@@ -219,7 +253,6 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
               stream: _financeService.getBillCategoriesStream(_currentYear),
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                  print('!!! CATEGORIES STREAM ERROR: ${snapshot.error}');
                   return Center(child: Text('Error: ${snapshot.error}'));
                 }
                 if (snapshot.connectionState == ConnectionState.waiting) {
@@ -236,17 +269,12 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
                   itemCount: categories.length,
                   itemBuilder: (context, index) {
                     final category = categories[index];
-
-                    // --- 
-                    // FIX: Reverted to a simple Card + ListTile.
-                    // The Stack, Positioned, and PopupMenuButton are GONE.
-                    // ---
                     return Card(
                       margin: const EdgeInsets.symmetric(
                           horizontal: 16, vertical: 4),
                       child: ListTile(
                         title: Text(category.name),
-                        trailing: const Icon(Icons.chevron_right), // Simple arrow
+                        trailing: const Icon(Icons.chevron_right),
                         onTap: () {
                           Navigator.push(
                             context,
@@ -259,7 +287,6 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
                         },
                       ),
                     );
-                    // --- END OF FIX ---
                   },
                 );
               },
@@ -268,9 +295,7 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
         ],
       ),
       floatingActionButton: FloatingActionButton(
-        onPressed: () {
-          _showAddCategoryDialog();
-        },
+        onPressed: _showAddCategoryDialog,
         child: const Icon(Icons.add),
       ),
     );

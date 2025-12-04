@@ -51,4 +51,25 @@ class AuthService {
   Future<void> signOut() async {
     return await _firebaseAuth.signOut();
   }
+
+  // Listen to the current user's role (Real-time)
+  Stream<String> getUserRoleStream() {
+    final user = _firebaseAuth.currentUser;
+    // Safety check: If no user is logged in, they are definitely just a Viewer
+    if (user == null) return Stream.value('Viewer');
+
+    return _firestore
+        .collection('users')
+        .doc(user.uid)
+        .snapshots()
+        .map((snapshot) {
+          if (snapshot.exists && snapshot.data() != null && snapshot.data()!.containsKey('role')) {
+            // Return the role from Firestore (e.g., 'Member', 'Admin')
+            return snapshot.data()!['role'] as String;
+          }
+          // Default to 'Viewer' if the field is missing for some reason
+          return 'Viewer';
+        }
+      );
+    }
 }

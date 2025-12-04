@@ -504,18 +504,31 @@ class _FundManagementScreenState extends State<FundManagementScreen> {
                                       ),
                                     ],
                                   ),
-                                  trailing: PopupMenuButton<String>(
-                                    onSelected: (value) {
-                                      if (value == 'delete') {
-                                        _showDeleteConfirmDialog(fund);
+                                  trailing: StreamBuilder<String>(
+                                    stream: _authService.getUserRoleStream(),
+                                    builder: (context, snapshot) {
+                                      if (snapshot.connectionState == ConnectionState.waiting) {
+                                        return const SizedBox.shrink();
                                       }
+                                      // If the role is Viewer, show NOTHING (SizedBox.shrink)
+                                      if (snapshot.hasData && snapshot.data == 'Viewer') {
+                                        return const SizedBox.shrink();
+                                      }
+                                      // If Member, show the Delete Button
+                                      return PopupMenuButton<String>(
+                                        onSelected: (value) {
+                                          if (value == 'delete') {
+                                            _showDeleteConfirmDialog(fund);
+                                          }
+                                        },
+                                        itemBuilder: (BuildContext context) => [
+                                          const PopupMenuItem(
+                                            value: 'delete',
+                                            child: Text('Delete'),
+                                          ),
+                                        ],
+                                      );
                                     },
-                                    itemBuilder: (BuildContext context) => [
-                                      const PopupMenuItem(
-                                        value: 'delete',
-                                        child: Text('Delete'),
-                                      ),
-                                    ],
                                   ),
                                 );
                               },
@@ -526,9 +539,22 @@ class _FundManagementScreenState extends State<FundManagementScreen> {
               });
         },
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _showAddFundDialog,
-        child: const Icon(Icons.add),
+      floatingActionButton: StreamBuilder<String>(
+        stream: _authService.getUserRoleStream(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const SizedBox.shrink();
+          }
+          // If the role is Viewer, show NOTHING
+          if (snapshot.hasData && snapshot.data == 'Viewer') {
+            return const SizedBox.shrink();
+          }
+          // If Member, show the Add Button
+          return FloatingActionButton(
+            onPressed: _showAddFundDialog,
+            child: const Icon(Icons.add),
+          );
+        },
       ),
     );
   }

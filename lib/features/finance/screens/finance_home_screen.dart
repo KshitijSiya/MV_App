@@ -9,6 +9,7 @@ import 'package:mv_app/features/finance/models/fund_model.dart';
 import 'package:mv_app/features/finance/screens/bills_list_screen.dart';
 import 'package:mv_app/features/finance/screens/fund_management_screen.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
+import 'package:mv_app/features/auth/services/auth_service.dart';
 
 class FinanceHomeScreen extends StatefulWidget {
   const FinanceHomeScreen({super.key});
@@ -19,6 +20,7 @@ class FinanceHomeScreen extends StatefulWidget {
 
 class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
   final FinanceService _financeService = FinanceService();
+  final AuthService _authService = AuthService();
   final int _currentYear = DateTime.now().year;
   final NumberFormat _currencyFormat =
       NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
@@ -294,9 +296,24 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _showAddCategoryDialog,
-        child: const Icon(Icons.add),
+      floatingActionButton: StreamBuilder<String>(
+        stream: _authService.getUserRoleStream(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const SizedBox.shrink();
+          }
+          // If the role is 'Viewer', we return an empty invisible box (SizedBox.shrink)
+          if (snapshot.hasData && snapshot.data == 'Viewer') {
+            return const SizedBox.shrink();
+          }
+          // Otherwise (if Member or Admin), we show the normal button
+          return FloatingActionButton(
+            onPressed: () {
+              _showAddCategoryDialog();
+            },
+            child: const Icon(Icons.add),
+          );
+        },
       ),
     );
   }

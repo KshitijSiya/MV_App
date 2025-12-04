@@ -9,6 +9,7 @@ import 'package:mv_app/features/finance/screens/add_bill_screen.dart';
 import 'package:mv_app/features/finance/screens/bill_details_screen.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
 import 'package:mv_app/features/finance/widgets/bill_card.dart';
+import 'package:mv_app/features/auth/services/auth_service.dart';
 
 class BillsListScreen extends StatefulWidget {
   final BillCategory category;
@@ -20,6 +21,7 @@ class BillsListScreen extends StatefulWidget {
 
 class _BillsListScreenState extends State<BillsListScreen> {
   final FinanceService _financeService = FinanceService();
+  final AuthService _authService = AuthService();
   final NumberFormat _currencyFormat =
       NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
 
@@ -109,25 +111,38 @@ class _BillsListScreenState extends State<BillsListScreen> {
       appBar: AppBar(
         title: Text(widget.category.name),
         actions: [
-          PopupMenuButton<String>(
-            tooltip: "Options",
-            onSelected: (value) {
-              if (value == 'edit') {
-                _showEditCategoryDialog(widget.category);
-              } else if (value == 'delete') {
-                _showDeleteCategoryDialog(widget.category);
+          StreamBuilder<String>(
+            stream: _authService.getUserRoleStream(),
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const SizedBox.shrink();
               }
+              // If the data says 'Viewer', return an empty invisible box
+              if (snapshot.hasData && snapshot.data == 'Viewer') {
+                return const SizedBox.shrink();
+              }
+              // Otherwise, show the original Menu Button
+              return PopupMenuButton<String>(
+                tooltip: "Options",
+                onSelected: (value) {
+                  if (value == 'edit') {
+                    _showEditCategoryDialog(widget.category);
+                  } else if (value == 'delete') {
+                    _showDeleteCategoryDialog(widget.category);
+                  }
+                },
+                itemBuilder: (BuildContext context) => [
+                  const PopupMenuItem(
+                    value: 'edit',
+                    child: Text('Edit Category'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'delete',
+                    child: Text('Delete Category'),
+                  ),
+                ],
+              );
             },
-            itemBuilder: (BuildContext context) => [
-              const PopupMenuItem(
-                value: 'edit',
-                child: Text('Edit Category'),
-              ),
-              const PopupMenuItem(
-                value: 'delete',
-                child: Text('Delete Category'),
-              ),
-            ],
           ),
         ],
       ),
@@ -225,19 +240,31 @@ class _BillsListScreenState extends State<BillsListScreen> {
               );
             },
           ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              // FIX: Correct parameters for AddBillScreen
-              builder: (context) => AddBillScreen(
-                category: widget.category,
-              ),
-            ),
+      floatingActionButton: StreamBuilder<String>(
+        stream: _authService.getUserRoleStream(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const SizedBox.shrink();
+          }
+          // If role is Viewer, hide the button
+          if (snapshot.hasData && snapshot.data == 'Viewer') {
+            return const SizedBox.shrink();
+          }
+          // Otherwise, show the original button
+          return FloatingActionButton(
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => AddBillScreen(
+                    category: widget.category,
+                  ),
+                ),
+              );
+            },
+            child: const Icon(Icons.add),
           );
         },
-        child: const Icon(Icons.add),
       ),
     );
   }

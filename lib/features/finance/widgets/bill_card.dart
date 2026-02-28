@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:mv_app/features/finance/models/bill_model.dart';
+import 'package:mv_app/features/auth/services/user_service.dart';
+import 'package:mv_app/features/finance/utils/amount_input_formatter.dart';
 
 class BillCard extends StatelessWidget {
   final BillModel bill;
@@ -18,26 +20,41 @@ class BillCard extends StatelessWidget {
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: ListTile(
         title: Text(bill.title),
-        subtitle: Text(DateFormat.yMMMd().format(bill.receiptDate)),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(DateFormat.yMMMd().format(bill.receiptDate)),
+            // Show "Added by: [username]" with FutureBuilder
+            FutureBuilder<String>(
+              future: UserService().getUsernameByUid(bill.createdBy),
+              builder: (context, snapshot) {
+                final username = snapshot.data ?? 'Unknown';
+                return Text(
+                  'Added by: $username',
+                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                );
+              },
+            ),
+          ],
+        ),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // The Amount
+            // Amount in Indian format (₹12,34,567) with no decimals
             Text(
-              '₹${bill.totalAmount.toStringAsFixed(2)}',
+              formatAmountInIndian(bill.totalAmount),
               style: const TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 16,
               ),
             ),
             const SizedBox(width: 8),
-            // The Dot Indicator
+            // Dot Indicator: Green if Paid (Fund), Red if Pending (Reimbursement)
             Container(
               width: 12,
               height: 12,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                // Green if Paid (Fund), Red if Pending (Reimbursement)
                 color: bill.isReimbursement ? Colors.red : Colors.green,
               ),
             ),

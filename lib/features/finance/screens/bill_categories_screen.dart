@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:mv_app/features/finance/models/bill_category_model.dart';
 import 'package:mv_app/features/finance/screens/bills_list_screen.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
+import 'package:mv_app/features/auth/services/auth_service.dart';
+import 'package:mv_app/features/finance/services/permission_service.dart';
 
 class BillCategoriesScreen extends StatefulWidget {
   final int year;
@@ -17,6 +19,11 @@ class _BillCategoriesScreenState extends State<BillCategoriesScreen> {
   final TextEditingController _categoryNameController = TextEditingController();
 
   void _showAddCategoryDialog() {
+    final authService = AuthService();
+    final currentUser = authService.getCurrentUser();
+    
+    if (currentUser == null) return;
+    
     showDialog(
       context: context,
       builder: (context) {
@@ -39,6 +46,7 @@ class _BillCategoriesScreenState extends State<BillCategoriesScreen> {
                   _financeService.addBillCategory(
                     year: widget.year,
                     categoryName: _categoryNameController.text,
+                    createdBy: currentUser.uid,
                   );
                   _categoryNameController.clear();
                   Navigator.pop(context);
@@ -94,9 +102,19 @@ class _BillCategoriesScreenState extends State<BillCategoriesScreen> {
           );
         },
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _showAddCategoryDialog,
-        child: const Icon(Icons.add),
+      floatingActionButton: StreamBuilder<String>(
+        stream: AuthService().getUserRoleStream(),
+        builder: (context, snapshot) {
+          // Only show FAB if user is Admin
+          if (snapshot.data == 'Admin') {
+            return FloatingActionButton(
+              onPressed: _showAddCategoryDialog,
+              child: const Icon(Icons.add),
+            );
+          }
+          // Don't show FAB for non-admins
+          return const SizedBox.shrink();
+        },
       ),
     );
   }

@@ -39,6 +39,10 @@ class AuthService {
         'email': email,
         'username': username,
         'role': 'Viewer', // Assign the default 'Viewer' role as per the brief
+        'createdAt': Timestamp.fromDate(DateTime.now()), // Track when user joined
+        'preferences': {
+          'darkMode': false, // Default to light mode
+        },
       });
 
       return userCredential;

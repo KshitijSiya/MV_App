@@ -8,6 +8,7 @@ import 'package:mv_app/features/finance/models/bill_model.dart';
 import 'package:mv_app/features/finance/screens/add_bill_screen.dart';
 import 'package:mv_app/features/finance/screens/bill_details_screen.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
+import 'package:mv_app/features/finance/services/permission_service.dart';
 import 'package:mv_app/features/finance/widgets/bill_card.dart';
 import 'package:mv_app/features/auth/services/auth_service.dart';
 
@@ -117,31 +118,31 @@ class _BillsListScreenState extends State<BillsListScreen> {
               if (snapshot.connectionState == ConnectionState.waiting) {
                 return const SizedBox.shrink();
               }
-              // If the data says 'Viewer', return an empty invisible box
-              if (snapshot.hasData && snapshot.data == 'Viewer') {
-                return const SizedBox.shrink();
+              // ONLY Admin can edit/delete categories (not Member or Viewer)
+              if (snapshot.hasData && snapshot.data == 'Admin') {
+                return PopupMenuButton<String>(
+                  tooltip: "Options",
+                  onSelected: (value) {
+                    if (value == 'edit') {
+                      _showEditCategoryDialog(widget.category);
+                    } else if (value == 'delete') {
+                      _showDeleteCategoryDialog(widget.category);
+                    }
+                  },
+                  itemBuilder: (BuildContext context) => [
+                    const PopupMenuItem(
+                      value: 'edit',
+                      child: Text('Edit Category'),
+                    ),
+                    const PopupMenuItem(
+                      value: 'delete',
+                      child: Text('Delete Category'),
+                    ),
+                  ],
+                );
               }
-              // Otherwise, show the original Menu Button
-              return PopupMenuButton<String>(
-                tooltip: "Options",
-                onSelected: (value) {
-                  if (value == 'edit') {
-                    _showEditCategoryDialog(widget.category);
-                  } else if (value == 'delete') {
-                    _showDeleteCategoryDialog(widget.category);
-                  }
-                },
-                itemBuilder: (BuildContext context) => [
-                  const PopupMenuItem(
-                    value: 'edit',
-                    child: Text('Edit Category'),
-                  ),
-                  const PopupMenuItem(
-                    value: 'delete',
-                    child: Text('Delete Category'),
-                  ),
-                ],
-              );
+              // Member, Viewer, or other roles: hide menu
+              return const SizedBox.shrink();
             },
           ),
         ],

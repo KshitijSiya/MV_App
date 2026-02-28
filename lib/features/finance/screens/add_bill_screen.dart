@@ -10,8 +10,10 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:mv_app/features/finance/models/bill_model.dart';
 import 'package:mv_app/features/finance/models/bill_category_model.dart';
-// ADDED: Import your storage service
 import 'package:mv_app/features/finance/services/storage_service.dart';
+import 'package:mv_app/features/finance/services/finance_service.dart';
+import 'package:mv_app/features/auth/services/user_service.dart';
+import 'package:mv_app/features/finance/utils/amount_input_formatter.dart';
 
 class AddBillScreen extends StatefulWidget {
   final BillCategory category;
@@ -148,11 +150,11 @@ class _AddBillScreenState extends State<AddBillScreen> {
         imageUrl = await _storageService.uploadReceiptImage(_pickedImage!, billImageId);
       }
 
-      // 4. Create Bill Model
+      // 4. Create Bill Model (Firestore will generate ID)
       final newBill = BillModel(
-        id: '', 
+        id: '',
         title: _titleController.text,
-        totalAmount: double.parse(_amountController.text),
+        totalAmount: int.parse(_amountController.text),
         description: _descriptionController.text,
         receiptDate: _selectedDate,
         year: currentYear,
@@ -160,16 +162,22 @@ class _AddBillScreenState extends State<AddBillScreen> {
         isDeleted: false,
         receiptUrl: imageUrl,
         storagePath: null,
+        createdAt: DateTime.now(),
+        updatedAt: DateTime.now(),
+        lastEditedBy: null,
         paidBy: _paidByController.text.isEmpty ? null : _paidByController.text,
         isReimbursement: _isReimbursement,
       );
 
-      // 5. Save to Firestore
-      await FirebaseFirestore.instance
-          .collection('bill_categories')
-          .doc(currentCategoryId)
-          .collection('bills')
-          .add(newBill.toMap());
+      // 5. Save using FinanceService (handles ID sync + audit log)
+      final userService = UserService();
+      final username = await userService.getUsernameByUid(currentUser.uid) ?? 'Unknown';
+      await FinanceService().addBill(
+        year: currentYear,
+        categoryId: currentCategoryId,
+        bill: newBill,
+        username: username,
+      );
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -254,14 +262,15 @@ class _AddBillScreenState extends State<AddBillScreen> {
                     ),
                     TextFormField(
                       controller: _amountController,
-                      decoration: const InputDecoration(labelText: 'Amount'),
+                      decoration: const InputDecoration(labelText: 'Amount (₹)'),
                       keyboardType: TextInputType.number,
+                      inputFormatters: [AmountInputFormatter()],
                       validator: (value) {
                         if (value == null || value.isEmpty) {
                           return 'Please enter an amount';
                         }
-                        if (double.tryParse(value) == null) {
-                          return 'Please enter a valid number';
+                        if (int.tryParse(value) == null) {
+                          return 'Please enter valid digits only';
                         }
                         return null;
                       },

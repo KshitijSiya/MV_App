@@ -1,15 +1,17 @@
 // lib/features/finance/screens/edit_bill_screen.dart
 // --- WEB-COMPATIBLE + CLOUDINARY INTEGRATION ---
 
-import 'package:flutter/foundation.dart'; // For kIsWeb & Uint8List
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-// REMOVED: import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:mv_app/features/finance/models/bill_model.dart';
-// ADDED: Import your storage service
 import 'package:mv_app/features/finance/services/storage_service.dart';
+import 'package:mv_app/features/finance/services/finance_service.dart';
+import 'package:mv_app/features/finance/services/permission_service.dart';
+import 'package:mv_app/features/auth/services/auth_service.dart';
+import 'package:mv_app/features/auth/services/user_service.dart';
+import 'package:mv_app/features/finance/utils/amount_input_formatter.dart';
 
 class EditBillScreen extends StatefulWidget {
   final BillModel bill;
@@ -45,6 +47,10 @@ class _EditBillScreenState extends State<EditBillScreen> {
   @override
   void initState() {
     super.initState();
+    
+    // RBAC Check: Verify user has permission to edit
+    _checkEditPermission();
+    
     _titleController = TextEditingController(text: widget.bill.title);
     _amountController =
         TextEditingController(text: widget.bill.totalAmount.toString());
@@ -54,6 +60,37 @@ class _EditBillScreenState extends State<EditBillScreen> {
     _isReimbursement = widget.bill.isReimbursement;
     _selectedDate = widget.bill.receiptDate;
     _existingImageUrl = widget.bill.receiptUrl;
+  }
+
+  /// Check if current user has permission to edit this bill
+  /// Pops screen if permission denied
+  void _checkEditPermission() {
+    final authService = AuthService();
+    final currentUser = authService.getCurrentUser();
+    
+    authService.getUserRoleStream().first.then((role) {
+      if (currentUser == null) {
+        Navigator.of(context).pop();
+        return;
+      }
+      
+      final canEdit = PermissionService.canEditBill(
+        bill: widget.bill,
+        currentUserUid: currentUser.uid,
+        currentUserRole: role,
+      );
+      
+      if (!canEdit) {
+        if (mounted) {
+          Navigator.of(context).pop();
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Edit permission denied. Can only edit own bills within 1 hour.'),
+            ),
+          );
+        }
+      }
+    });
   }
 
   @override
@@ -149,64 +186,89 @@ class _EditBillScreenState extends State<EditBillScreen> {
       return;
     }
 
+    // Real-time permission check (in case window expired)
+    final authService = AuthService();
+    final currentUser = authService.getCurrentUser();
+    final role = await authService.getUserRoleStream().first;
+    
+    if (currentUser == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Not logged in')),
+        );
+      }
+      return;
+    }
+    
+    final canEdit = PermissionService.canEditBill(
+      bill: widget.bill,
+      currentUserUid: currentUser.uid,
+      currentUserRole: role,
+    );
+    
+    if (!canEdit) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Edit window closed (1 hour limit)')),
+        );
+      }
+      return;
+    }
+
     setState(() {
       _isLoading = true;
     });
 
     try {
       String? imageUrl = widget.bill.receiptUrl;
-      // We don't use old storagePath logic here because we don't delete from Firebase anymore.
-      // We'll just set the new path to null if we change it.
       String? storagePath = widget.bill.storagePath;
 
       // CASE A: User picked a NEW image
       if (_newImage != null) {
-        // Upload new image to Cloudinary
-        // Use bill ID (or generic name) for ID
         final String billImageId = '${DateTime.now().millisecondsSinceEpoch}_${widget.bill.id}';
-        
         imageUrl = await _storageService.uploadReceiptImage(_newImage!, billImageId);
-
-        // Reset storage path since it's no longer on Firebase
         storagePath = null;
       } 
       // CASE B: User removed existing image
       else if (_isDeletingImage) {
-        // Just clear the references. We skip deleting from Cloud (Safe Mode).
         imageUrl = null;
         storagePath = null;
       }
-      // CASE C: No changes (imageUrl and storagePath stay same)
 
-      // Update Firestore
+      // Update Firestore with new timestamps and editor tracking
       final updatedBill = BillModel(
         id: widget.bill.id,
         title: _titleController.text,
-        totalAmount: double.parse(_amountController.text),
+        totalAmount: int.parse(_amountController.text),
         description: _descriptionController.text,
         receiptDate: _selectedDate,
         year: widget.bill.year,
         createdBy: widget.bill.createdBy,
         isDeleted: widget.bill.isDeleted,
+        createdAt: widget.bill.createdAt,
+        updatedAt: DateTime.now(),
+        lastEditedBy: currentUser.uid,
         receiptUrl: imageUrl,
         storagePath: storagePath,
         paidBy: _paidByController.text.isEmpty ? null : _paidByController.text,
         isReimbursement: _isReimbursement,
       );
 
-      await FirebaseFirestore.instance
-          .collection('bill_categories')
-          .doc(widget.categoryId)
-          .collection('bills')
-          .doc(widget.bill.id)
-          .update(updatedBill.toMap());
+      // Save using FinanceService (handles audit log)
+      final username = await UserService().getUsernameByUid(currentUser.uid) ?? 'Unknown';
+      await FinanceService().updateBill(
+        categoryId: widget.categoryId,
+        bill: updatedBill,
+        editedBy: currentUser.uid,
+        editedByUsername: username,
+      );
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Bill updated successfully!')),
         );
-        Navigator.of(context).pop(); // Pop edit screen
-        Navigator.of(context).pop(); // Pop details screen to refresh
+        Navigator.of(context).pop();
+        Navigator.of(context).pop();
       }
     } catch (e) {
       if (mounted) {
@@ -296,11 +358,12 @@ class _EditBillScreenState extends State<EditBillScreen> {
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: _amountController,
-                      decoration: const InputDecoration(labelText: 'Amount'),
+                      decoration: const InputDecoration(labelText: 'Amount (₹)'),
                       keyboardType: TextInputType.number,
+                      inputFormatters: [AmountInputFormatter()],
                       validator: (val) {
                         if (val == null || val.isEmpty) return 'Enter amount';
-                        if (double.tryParse(val) == null) return 'Invalid number';
+                        if (int.tryParse(val) == null) return 'Invalid number';
                         return null;
                       },
                     ),

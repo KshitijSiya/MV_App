@@ -4,8 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:mv_app/features/finance/models/bill_model.dart';
 import 'package:mv_app/features/finance/screens/edit_bill_screen.dart';
+import 'package:mv_app/features/finance/screens/bill_log_screen.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
+import 'package:mv_app/features/finance/services/permission_service.dart';
 import 'package:mv_app/features/auth/services/auth_service.dart';
+import 'package:mv_app/features/auth/services/user_service.dart';
+import 'package:mv_app/features/finance/utils/amount_input_formatter.dart';
 
 class BillDetailsScreen extends StatelessWidget {
   final BillModel bill;
@@ -32,10 +36,26 @@ class BillDetailsScreen extends StatelessWidget {
       case 'delete':
         _showDeleteConfirmDialog(context);
         break;
+      case 'log':
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (context) => BillLogScreen(
+              billId: bill.id,
+              billTitle: bill.title,
+            ),
+          ),
+        );
+        break;
     }
   }
 
   Future<void> _showDeleteConfirmDialog(BuildContext context) async {
+    final authService = AuthService();
+    final currentUser = authService.getCurrentUser();
+    final userService = UserService();
+    
+    if (currentUser == null) return;
+    
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -53,10 +73,14 @@ class BillDetailsScreen extends StatelessWidget {
             child: const Text('Yes, Delete'),
             onPressed: () async {
               try {
+                final username = await userService.getUsernameByUid(currentUser.uid) ?? 'Unknown';
+                
                 // Use the FinanceService to delete
                 await FinanceService().deleteBill(
                   categoryId: categoryId,
                   billId: bill.id,
+                  deletedBy: currentUser.uid,
+                  deletedByUsername: username,
                 );
 
                 if (!ctx.mounted) return;
@@ -84,35 +108,68 @@ class BillDetailsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AuthService authService = AuthService();
+    final currentUser = authService.getCurrentUser();
 
     return Scaffold(
       appBar: AppBar(
         title: Text(bill.title),
         actions: [
-          // Security Check: Only show Edit/Delete if NOT a Viewer
+          // 3-dot menu with RBAC
           StreamBuilder<String>(
             stream: authService.getUserRoleStream(),
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
                 return const SizedBox.shrink();
               }
-              // If Viewer, hide options
-              if (snapshot.hasData && snapshot.data == 'Viewer') {
-                return const SizedBox.shrink();
-              }
-              // If Member/Admin, show options
+              
+              final role = snapshot.data ?? 'Viewer';
+              final canEdit = PermissionService.canEditBill(
+                bill: bill,
+                currentUserUid: currentUser?.uid ?? '',
+                currentUserRole: role,
+              );
+              final canDelete = PermissionService.canDeleteBill(
+                bill: bill,
+                currentUserUid: currentUser?.uid ?? '',
+                currentUserRole: role,
+              );
+
+              // Show menu with conditional items (menu always visible for View Log)
               return PopupMenuButton<String>(
                 onSelected: (value) => _onMenuSelected(value, context),
-                itemBuilder: (BuildContext context) => [
-                  const PopupMenuItem(
-                    value: 'edit',
-                    child: Text('Edit'),
-                  ),
-                  const PopupMenuItem(
-                    value: 'delete',
-                    child: Text('Delete'),
-                  ),
-                ],
+                itemBuilder: (BuildContext context) {
+                  final items = <PopupMenuItem<String>>[];
+                  
+                  // Edit (conditional)
+                  if (canEdit) {
+                    items.add(
+                      const PopupMenuItem(
+                        value: 'edit',
+                        child: Text('Edit'),
+                      ),
+                    );
+                  }
+                  
+                  // Delete (conditional)
+                  if (canDelete) {
+                    items.add(
+                      const PopupMenuItem(
+                        value: 'delete',
+                        child: Text('Delete'),
+                      ),
+                    );
+                  }
+                  
+                  // View Log (always show - everyone can audit)
+                  items.add(
+                    const PopupMenuItem(
+                      value: 'log',
+                      child: Text('View Log'),
+                    ),
+                  );
+                  
+                  return items;
+                },
               );
             },
           ),
@@ -123,6 +180,20 @@ class BillDetailsScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // 0. Added by (Accountability)
+            FutureBuilder<String>(
+              future: UserService().getUsernameByUid(bill.createdBy),
+              builder: (context, snapshot) {
+                final username = snapshot.data ?? 'Unknown';
+                return ListTile(
+                  leading: const Icon(Icons.person, color: Colors.purple),
+                  title: Text('Added by: $username'),
+                  subtitle: Text(
+                    DateFormat('MMM d, yyyy h:mm a').format(bill.createdAt),
+                  ),
+                );
+              },
+            ),
             // 1. Date
             ListTile(
               leading: const Icon(Icons.calendar_today, color: Colors.blue),
@@ -133,7 +204,7 @@ class BillDetailsScreen extends StatelessWidget {
             ListTile(
               leading: const Icon(Icons.currency_rupee, color: Colors.green),
               title: Text(
-                '₹ ${bill.totalAmount.toStringAsFixed(2)}',
+                formatAmountInIndian(bill.totalAmount),
                 style: const TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.bold,

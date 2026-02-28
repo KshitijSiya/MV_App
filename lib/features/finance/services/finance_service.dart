@@ -3,22 +3,61 @@ import 'package:mv_app/features/finance/models/bill_category_model.dart';
 import 'package:mv_app/features/finance/models/bill_model.dart';
 import 'package:mv_app/features/finance/models/shopping_list_item_model.dart';
 import 'package:mv_app/features/finance/models/fund_model.dart';
+import 'package:mv_app/features/finance/models/bill_log_model.dart';
 
 class FinanceService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
   // Bill Methods
-  Future<void> addBill({
+  // Creates a new bill and returns the Firestore-generated document ID
+  Future<String> addBill({
     required int year,
     required String categoryId,
     required BillModel bill,
+    required String username, // For log entry
   }) async {
-    await _firestore
+    // Let Firestore generate the ID
+    final docRef = _firestore
         .collection('bill_categories')
         .doc(categoryId)
         .collection('bills')
-        .doc(bill.id)
-        .set(bill.toMap());
+        .doc();
+    
+    final now = DateTime.now();
+    
+    // Create bill with Firestore-generated ID and timestamps
+    final billWithId = BillModel(
+      id: docRef.id, // Use Firestore-generated ID
+      title: bill.title,
+      totalAmount: bill.totalAmount,
+      receiptDate: bill.receiptDate,
+      description: bill.description,
+      createdBy: bill.createdBy,
+      receiptUrl: bill.receiptUrl,
+      storagePath: bill.storagePath,
+      imageUrl: bill.imageUrl,
+      isDeleted: false,
+      year: year,
+      createdAt: now,
+      updatedAt: now,
+      lastEditedBy: null, // Not edited yet
+      paidBy: bill.paidBy,
+      isReimbursement: bill.isReimbursement,
+    );
+    
+    // Save to Firestore
+    await docRef.set(billWithId.toMap());
+    
+    // Create audit log
+    await _createBillLog(
+      billId: docRef.id,
+      categoryId: categoryId,
+      action: 'created',
+      changedBy: bill.createdBy,
+      changedByUsername: username,
+    );
+    
+    return docRef.id; // Return the generated ID
   }
 
   Stream<List<BillModel>> getBillsStream({
@@ -43,6 +82,8 @@ class FinanceService {
   Future<void> deleteBill({
     required String categoryId,
     required String billId,
+    required String deletedBy, // Admin UID
+    required String deletedByUsername, // For log
   }) async {
     await _firestore
         .collection('bill_categories')
@@ -50,25 +91,88 @@ class FinanceService {
         .collection('bills')
         .doc(billId)
         .update({'isDeleted': true});
+    
+    // Create audit log
+    await _createBillLog(
+      billId: billId,
+      categoryId: categoryId,
+      action: 'deleted',
+      changedBy: deletedBy,
+      changedByUsername: deletedByUsername,
+    );
   }
   Future<void> updateBill({
     required String categoryId,
     required BillModel bill,
+    required String editedBy, // UID of editor
+    required String editedByUsername, // For log
   }) async {
+    // Update with new timestamp and editor tracking
+    final updatedBill = BillModel(
+      id: bill.id,
+      title: bill.title,
+      totalAmount: bill.totalAmount,
+      receiptDate: bill.receiptDate,
+      description: bill.description,
+      createdBy: bill.createdBy,
+      receiptUrl: bill.receiptUrl,
+      storagePath: bill.storagePath,
+      imageUrl: bill.imageUrl,
+      isDeleted: bill.isDeleted,
+      year: bill.year,
+      createdAt: bill.createdAt, // Keep original
+      updatedAt: DateTime.now(), // Update timestamp
+      lastEditedBy: editedBy, // Track who edited
+      paidBy: bill.paidBy,
+      isReimbursement: bill.isReimbursement,
+    );
+    
     await _firestore
         .collection('bill_categories')
         .doc(categoryId)
         .collection('bills')
         .doc(bill.id)
-        .update(bill.toMap());
+        .update(updatedBill.toMap());
+    
+    // Create audit log
+    await _createBillLog(
+      billId: bill.id,
+      categoryId: categoryId,
+      action: 'edited',
+      changedBy: editedBy,
+      changedByUsername: editedByUsername,
+    );
   }
   // --- Fund Methods ---
 
-  Future<void> addFund({required FundModel fund}) async {
-    await _firestore
-        .collection('funds')
-        .doc(fund.id)
-        .set(fund.toMap());
+  // Creates a new fund entry and returns the Firestore-generated document ID
+  Future<String> addFund({
+    required FundModel fund,
+  }) async {
+    // Let Firestore generate the ID
+    final docRef = _firestore.collection('funds').doc();
+    
+    final now = DateTime.now();
+    
+    // Create fund with Firestore-generated ID and timestamps
+    final fundWithId = FundModel(
+      id: docRef.id,
+      amount: fund.amount,
+      dateReceived: fund.dateReceived,
+      year: fund.year,
+      createdBy: fund.createdBy,
+      isDeleted: false,
+      createdAt: now,
+      updatedAt: now,
+      lastEditedBy: null,
+      receivedFrom: fund.receivedFrom,
+      handledBy: fund.handledBy,
+      category: fund.category,
+    );
+    
+    await docRef.set(fundWithId.toMap());
+    
+    return docRef.id;
   }
 
   Future<void> deleteFund(String fundId) async {
@@ -110,11 +214,14 @@ class FinanceService {
   Future<void> addBillCategory({
     required int year,
     required String categoryName,
+    required String createdBy, // Admin UID
   }) async {
     await _firestore.collection('bill_categories').add({
       'name': categoryName,
       'year': year,
       'isDeleted': false,
+      'createdBy': createdBy,
+      'createdAt': Timestamp.fromDate(DateTime.now()),
     });
   }
 
@@ -235,6 +342,49 @@ class FinanceService {
         // FIX: Pass the entire DocumentSnapshot 'doc' to the factory
         return BillCategory.fromFirestore(doc);
       }).toList();
+    });
+  }
+
+  // --- Bill Log Methods (Audit Trail) ---
+  
+  // Internal method to create bill log entries
+  Future<void> _createBillLog({
+    required String billId,
+    required String categoryId,
+    required String action, // 'created', 'edited', 'deleted'
+    required String changedBy,
+    required String changedByUsername,
+  }) async {
+    final log = BillLogModel(
+      id: '', // Firestore will generate
+      billId: billId,
+      categoryId: categoryId,
+      action: action,
+      changedBy: changedBy,
+      changedByUsername: changedByUsername,
+      timestamp: DateTime.now(),
+    );
+    
+    await _firestore.collection('bill_logs').add(log.toMap());
+  }
+  
+  // Get logs for a specific bill (for the 3-dot menu "View Log" screen)
+  Stream<List<BillLogModel>> getBillLogsStream({
+    required String billId,
+  }) {
+    // Note: Removed orderBy to avoid requiring composite Firestore index
+    // Sorting is done in-memory after fetching
+    return _firestore
+        .collection('bill_logs')
+        .where('billId', isEqualTo: billId)
+        .snapshots()
+        .map((snapshot) {
+      final logs = snapshot.docs
+          .map((doc) => BillLogModel.fromFirestore(doc))
+          .toList();
+      // Sort by timestamp (oldest first)
+      logs.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+      return logs;
     });
   }
 }

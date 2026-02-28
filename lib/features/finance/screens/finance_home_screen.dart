@@ -133,6 +133,9 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
   void _showAddCategoryDialog() {
     final TextEditingController nameController = TextEditingController();
     bool isLoading = false;
+    final currentUser = _authService.getCurrentUser();
+    
+    if (currentUser == null) return;
 
     showDialog(
       context: context,
@@ -163,6 +166,7 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
                             await _financeService.addBillCategory(
                               year: _currentYear,
                               categoryName: nameController.text,
+                              createdBy: currentUser.uid,
                             );
 
                             if (ctx.mounted) {
@@ -302,17 +306,17 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const SizedBox.shrink();
           }
-          // If the role is 'Viewer', we return an empty invisible box (SizedBox.shrink)
-          if (snapshot.hasData && snapshot.data == 'Viewer') {
-            return const SizedBox.shrink();
+          // Only show FAB if user is Admin
+          if (snapshot.hasData && snapshot.data == 'Admin') {
+            return FloatingActionButton(
+              onPressed: () {
+                _showAddCategoryDialog();
+              },
+              child: const Icon(Icons.add),
+            );
           }
-          // Otherwise (if Member or Admin), we show the normal button
-          return FloatingActionButton(
-            onPressed: () {
-              _showAddCategoryDialog();
-            },
-            child: const Icon(Icons.add),
-          );
+          // Hide for Viewers and Members
+          return const SizedBox.shrink();
         },
       ),
     );

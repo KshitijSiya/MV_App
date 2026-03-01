@@ -93,7 +93,7 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
             ],
           ),
         ),
-      ),
+      )
     );
   }
 
@@ -199,12 +199,7 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
         automaticallyImplyLeading: false,
         title: Text('Finance Overview $_currentYear'),
       ),
-      body: RefreshIndicator(
-        onRefresh: () async {
-          // Trigger rebuild by calling setState
-          setState(() {});
-        },
-        child: Column(
+      body: Column(
           children: [
             // 1. Summary Card with Nested Streams
             StreamBuilder<List<FundModel>>(
@@ -305,7 +300,6 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
             ),
           ],
         ),
-      ),
       floatingActionButton: StreamBuilder<String>(
         stream: _authService.getUserRoleStream(),
         builder: (context, snapshot) {

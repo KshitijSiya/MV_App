@@ -88,8 +88,9 @@ class _LoginScreenState extends State<LoginScreen> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Password reset email sent! Check your inbox. 📧'),
+              content: Text('Password reset email sent! 📧\nCheck your inbox and spam folder.'),
               backgroundColor: Colors.green,
+              duration: Duration(seconds: 4),
             ),
           );
         }

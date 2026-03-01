@@ -67,12 +67,7 @@ class _BillCategoriesScreenState extends State<BillCategoriesScreen> {
       appBar: AppBar(
         title: Text('Bill Categories - ${widget.year}'),
       ),
-      body: RefreshIndicator(
-        onRefresh: () async {
-          // Trigger rebuild by calling setState
-          setState(() {});
-        },
-        child: StreamBuilder<List<BillCategory>>(
+      body: StreamBuilder<List<BillCategory>>(
           stream: _financeService.getBillCategoriesStream(widget.year),
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
@@ -108,7 +103,6 @@ class _BillCategoriesScreenState extends State<BillCategoriesScreen> {
             );
           },
         ),
-      ),
       floatingActionButton: StreamBuilder<String>(
         stream: AuthService().getUserRoleStream(),
         builder: (context, snapshot) {

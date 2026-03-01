@@ -446,12 +446,7 @@ class _FundManagementScreenState extends State<FundManagementScreen> {
         title: Text('Fund Management $_currentYear'),
       ),
       // --- NESTED STREAMS FOR CHART DATA ---
-      body: RefreshIndicator(
-        onRefresh: () async {
-          // Trigger rebuild by calling setState
-          setState(() {});
-        },
-        child: StreamBuilder<List<FundModel>>(
+      body: StreamBuilder<List<FundModel>>(
           stream: _financeService.getFundsStream(_currentYear),
           builder: (context, fundSnapshot) {
             if (fundSnapshot.connectionState == ConnectionState.waiting) {
@@ -612,7 +607,6 @@ class _FundManagementScreenState extends State<FundManagementScreen> {
                 });
           },
         ),
-      ),
       floatingActionButton: StreamBuilder<String>(
         stream: _authService.getUserRoleStream(),
         builder: (context, snapshot) {

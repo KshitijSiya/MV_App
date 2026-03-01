@@ -148,12 +148,7 @@ class _BillsListScreenState extends State<BillsListScreen> {
           ),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: () async {
-          // Trigger rebuild by calling setState
-          setState(() {});
-        },
-        child: StreamBuilder<List<BillModel>>(
+      body: StreamBuilder<List<BillModel>>(
               // FIX: Correct method name and parameters
               stream: _financeService.getBillsStream(
                   year: widget.category.year, categoryId: widget.category.id),
@@ -242,7 +237,6 @@ class _BillsListScreenState extends State<BillsListScreen> {
                 );
               },
             ),
-      ),
       floatingActionButton: StreamBuilder<String>(
         stream: _authService.getUserRoleStream(),
         builder: (context, snapshot) {

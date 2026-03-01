@@ -1,7 +1,56 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:mv_app/features/auth/services/auth_service.dart';
+import 'package:mv_app/features/auth/models/user_model.dart';
+import 'package:mv_app/features/more/providers/theme_provider.dart';
+import 'package:intl/intl.dart';
 
-class MoreScreen extends StatelessWidget {
+class MoreScreen extends StatefulWidget {
   const MoreScreen({super.key});
+
+  @override
+  State<MoreScreen> createState() => _MoreScreenState();
+}
+
+class _MoreScreenState extends State<MoreScreen> {
+  final AuthService _authService = AuthService();
+
+  Future<void> _showLogoutConfirmation() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Logout'),
+        content: const Text('Are you sure you want to logout?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('Logout'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true && mounted) {
+      await _authService.signOut();
+    }
+  }
+
+  Color _getRoleColor(String role) {
+    switch (role) {
+      case 'Admin':
+        return Colors.deepPurple;
+      case 'Member':
+        return Colors.blue;
+      case 'Viewer':
+      default:
+        return Colors.grey;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -9,27 +58,287 @@ class MoreScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('More'),
       ),
-      body: const Center(
-        child: Padding(
-          padding: EdgeInsets.all(24.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+      body: StreamBuilder<UserModel?>(
+        stream: _authService.getCurrentUserStream(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+
+          final user = snapshot.data;
+          if (user == null) {
+            return const Center(child: Text('Not logged in'));
+          }
+
+          return ListView(
+            padding: const EdgeInsets.all(16),
             children: [
-              Icon(Icons.settings, size: 64, color: Colors.grey),
-              SizedBox(height: 16),
-              Text(
-                'More & Settings',
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+              // Profile Section
+              _buildProfileSection(user),
+              const SizedBox(height: 24),
+
+              // Theme Toggle
+              _buildThemeSection(),
+              const SizedBox(height: 24),
+
+              // About Section
+              _buildAboutSection(),
+              const SizedBox(height: 24),
+
+              // Logout Button
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _showLogoutConfirmation,
+                  icon: const Icon(Icons.logout, color: Colors.red),
+                  label: const Text('Logout', style: TextStyle(color: Colors.red)),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    side: const BorderSide(color: Colors.red),
+                  ),
+                ),
               ),
-              SizedBox(height: 12),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildProfileSection(UserModel user) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                // Avatar with first letter
+                CircleAvatar(
+                  radius: 32,
+                  backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+                  child: Text(
+                    user.username.isNotEmpty ? user.username[0].toUpperCase() : 'U',
+                    style: TextStyle(
+                      fontSize: 32,
+                      fontWeight: FontWeight.bold,
+                      color: Theme.of(context).colorScheme.onPrimaryContainer,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        user.username,
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                      ),
+                      const SizedBox(height: 4),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: _getRoleColor(user.role).withOpacity(0.2),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          user.role,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: _getRoleColor(user.role),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const Divider(height: 24),
+            // Email
+            _buildProfileRow(Icons.email, 'Email', user.email),
+            const SizedBox(height: 12),
+            // Joined date
+            _buildProfileRow(
+              Icons.calendar_today,
+              'Member since',
+              DateFormat('MMM dd, yyyy').format(user.createdAt),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProfileRow(IconData icon, String label, String value) {
+    return Row(
+      children: [
+        Icon(icon, size: 20, color: Colors.grey),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
               Text(
-                'Planned Features: User Profile & Role Badge, Theme Toggle, Admin Panel (Manage Members), PDF Expense Reports, Yearly Archives, and Committee Directory.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 16, color: Colors.grey),
+                label,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Colors.grey,
+                ),
+              ),
+              Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ],
           ),
         ),
+      ],
+    );
+  }
+
+  Widget _buildThemeSection() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Theme',
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+            ),
+            const SizedBox(height: 16),
+            _buildThemeSegmentedControl(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildThemeSegmentedControl() {
+    final themeProvider = Provider.of<ThemeProvider>(context);
+
+    return SegmentedButton<ThemeMode>(
+      segments: const [
+        ButtonSegment(
+          value: ThemeMode.system,
+          label: Text('System'),
+          icon: Icon(Icons.brightness_auto),
+        ),
+        ButtonSegment(
+          value: ThemeMode.light,
+          label: Text('Light'),
+          icon: Icon(Icons.light_mode),
+        ),
+        ButtonSegment(
+          value: ThemeMode.dark,
+          label: Text('Dark'),
+          icon: Icon(Icons.dark_mode),
+        ),
+      ],
+      selected: {themeProvider.themeMode},
+      onSelectionChanged: (Set<ThemeMode> selected) {
+        if (selected.isNotEmpty) {
+          themeProvider.setThemeMode(selected.first);
+        }
+      },
+    );
+  }
+
+  Widget _buildAboutSection() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'About MV Sync',
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'MV Sync helps you manage group finances for festivals, trips, and events with your friends. Track expenses, manage funds, and stay accountable - all in one place.',
+              style: TextStyle(height: 1.5),
+            ),
+            const Divider(height: 24),
+            Text(
+              'Version: v2.0',
+              style: TextStyle(
+                fontWeight: FontWeight.w500,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Released: March 2026',
+              style: TextStyle(color: Colors.grey),
+            ),
+            const Divider(height: 24),
+            Text(
+              'Features',
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+            ),
+            const SizedBox(height: 8),
+            _buildFeatureItem('Role-based access control'),
+            _buildFeatureItem('Indian currency formatting'),
+            _buildFeatureItem('Complete audit trail'),
+            _buildFeatureItem('1-hour edit window for accountability'),
+            const SizedBox(height: 16),
+            Text(
+              'Future Plans',
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+            ),
+            const SizedBox(height: 8),
+            _buildFeatureItem('Event planning & RSVPs'),
+            _buildFeatureItem('Expense splitting & settlements'),
+            _buildFeatureItem('Photo galleries'),
+            _buildFeatureItem('Shopping lists'),
+            const Divider(height: 24),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Text('Made with '),
+                Icon(Icons.favorite, size: 16, color: Colors.red.shade400),
+                const Text(' by Kshitij Siya'),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFeatureItem(String text) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        children: [
+          Icon(
+            Icons.check_circle,
+            size: 16,
+            color: Theme.of(context).colorScheme.primary,
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: Text(text)),
+        ],
       ),
     );
   }

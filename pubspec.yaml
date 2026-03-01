@@ -1,8 +1,8 @@
 name: mv_app
-description: "A new Flutter project."
+description: "MV Sync - Group Finance Management"
 publish_to: 'none'
 
-version: 1.0.0+1
+version: 2.0.0+1
 
 environment:
   sdk: '>=3.2.6 <4.0.0'
@@ -21,6 +21,7 @@ dependencies:
   firebase_storage: ^11.7.7
   firebase_app_check: ^0.2.2+7
   cloudinary_public: ^0.23.1
+  provider: ^6.1.1
 
 dev_dependencies:
   flutter_test:

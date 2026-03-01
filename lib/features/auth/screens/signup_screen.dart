@@ -60,7 +60,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Sign Up'),
+        title: const Text('Join MV Sync'),
       ),
       body: Padding(
         padding: const EdgeInsets.all(16.0),

@@ -10,6 +10,8 @@ import 'package:mv_app/features/finance/screens/bills_list_screen.dart';
 import 'package:mv_app/features/finance/screens/fund_management_screen.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
 import 'package:mv_app/features/auth/services/auth_service.dart';
+import 'package:mv_app/core/utils/empty_states.dart';
+import 'package:mv_app/core/utils/loading_messages.dart';
 
 class FinanceHomeScreen extends StatefulWidget {
   const FinanceHomeScreen({super.key});
@@ -197,108 +199,112 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
         automaticallyImplyLeading: false,
         title: Text('Finance Overview $_currentYear'),
       ),
-      body: Column(
-        children: [
-          // 1. Summary Card with Nested Streams
-          StreamBuilder<List<FundModel>>(
-            stream: _financeService.getFundsStream(_currentYear),
-            builder: (context, fundSnapshot) {
-              if (fundSnapshot.hasError) {
-                return const Center(child: Text('Error loading funds'));
-              }
-
-              final double totalFunds = (fundSnapshot.data ?? [])
-                  .fold(0.0, (sum, item) => sum + item.amount);
-
-              return StreamBuilder<List<BillModel>>(
-                stream: _financeService.getAllBillsStream(_currentYear),
-                builder: (context, billSnapshot) {
-                  if (billSnapshot.hasError) {
-                    return const Center(
-                        child: Text('Error loading bills. Check Index.'));
-                  }
-
-                  // --- NEW MATH LOGIC ---
-                  final bills = billSnapshot.data ?? [];
-
-                  // 1. Cash Spent: Only bills marked "Paid from Fund" (Green)
-                  final double cashSpent = bills
-                      .where((b) => !b.isReimbursement)
-                      .fold(0.0, (sum, item) => sum + item.totalAmount);
-
-                  // 2. Pending: Only bills marked "Reimbursement Pending" (Red)
-                  final double pendingDues = bills
-                      .where((b) => b.isReimbursement)
-                      .fold(0.0, (sum, item) => sum + item.totalAmount);
-
-                  if (fundSnapshot.connectionState == ConnectionState.waiting ||
-                      billSnapshot.connectionState == ConnectionState.waiting) {
-                    return _buildSummaryCard(context, 0, 0, 0);
-                  }
-
-                  return _buildSummaryCard(context, totalFunds, cashSpent, pendingDues);
-                },
-              );
-            },
-          ),
-
-          // 2. Divider
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16.0),
-            child: Divider(),
-          ),
-          const Text(
-            'Festival Expenses',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
-
-          // 3. Categories List
-          Expanded(
-            child: StreamBuilder<List<BillCategory>>(
-              stream: _financeService.getBillCategoriesStream(_currentYear),
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return Center(child: Text('Error: ${snapshot.error}'));
-                }
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                if (!snapshot.hasData || snapshot.data!.isEmpty) {
-                  return const Center(
-                    child: Text('No festival categories found for this year.'),
-                  );
+      body: RefreshIndicator(
+        onRefresh: () async {
+          // Trigger rebuild by calling setState
+          setState(() {});
+        },
+        child: Column(
+          children: [
+            // 1. Summary Card with Nested Streams
+            StreamBuilder<List<FundModel>>(
+              stream: _financeService.getFundsStream(_currentYear),
+              builder: (context, fundSnapshot) {
+                if (fundSnapshot.hasError) {
+                  return const Center(child: Text('Error loading funds'));
                 }
 
-                final categories = snapshot.data!;
-                return ListView.builder(
-                  itemCount: categories.length,
-                  itemBuilder: (context, index) {
-                    final category = categories[index];
-                    return Card(
-                      margin: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 4),
-                      child: ListTile(
-                        title: Text(category.name),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => BillsListScreen(
-                                category: category,
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    );
+                final double totalFunds = (fundSnapshot.data ?? [])
+                    .fold(0.0, (sum, item) => sum + item.amount);
+
+                return StreamBuilder<List<BillModel>>(
+                  stream: _financeService.getAllBillsStream(_currentYear),
+                  builder: (context, billSnapshot) {
+                    if (billSnapshot.hasError) {
+                      return const Center(
+                          child: Text('Error loading bills. Check Index.'));
+                    }
+
+                    // --- NEW MATH LOGIC ---
+                    final bills = billSnapshot.data ?? [];
+
+                    // 1. Cash Spent: Only bills marked "Paid from Fund" (Green)
+                    final double cashSpent = bills
+                        .where((b) => !b.isReimbursement)
+                        .fold(0.0, (sum, item) => sum + item.totalAmount);
+
+                    // 2. Pending: Only bills marked "Reimbursement Pending" (Red)
+                    final double pendingDues = bills
+                        .where((b) => b.isReimbursement)
+                        .fold(0.0, (sum, item) => sum + item.totalAmount);
+
+                    if (fundSnapshot.connectionState == ConnectionState.waiting ||
+                        billSnapshot.connectionState == ConnectionState.waiting) {
+                      return _buildSummaryCard(context, 0, 0, 0);
+                    }
+
+                    return _buildSummaryCard(context, totalFunds, cashSpent, pendingDues);
                   },
                 );
               },
             ),
-          ),
-        ],
+
+            // 2. Divider
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16.0),
+              child: Divider(),
+            ),
+            const Text(
+              'Festival Expenses',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+
+            // 3. Categories List
+            Expanded(
+              child: StreamBuilder<List<BillCategory>>(
+                stream: _financeService.getBillCategoriesStream(_currentYear),
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return Center(child: Text('Error: ${snapshot.error}'));
+                  }
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const LoadingIndicator();
+                  }
+                  if (!snapshot.hasData || snapshot.data!.isEmpty) {
+                    return EmptyStates.noCategoriesThisYear;
+                  }
+
+                  final categories = snapshot.data!;
+                  return ListView.builder(
+                    itemCount: categories.length,
+                    itemBuilder: (context, index) {
+                      final category = categories[index];
+                      return Card(
+                        margin: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 4),
+                        child: ListTile(
+                          title: Text(category.name),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) => BillsListScreen(
+                                  category: category,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
       ),
       floatingActionButton: StreamBuilder<String>(
         stream: _authService.getUserRoleStream(),

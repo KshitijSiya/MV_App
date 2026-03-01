@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:mv_app/features/auth/models/user_model.dart';
 
 class AuthService {
   // Instance of FirebaseAuth and Firestore
@@ -9,6 +10,23 @@ class AuthService {
   // Get current user
   User? getCurrentUser() {
     return _firebaseAuth.currentUser;
+  }
+
+  // Get current user as UserModel stream
+  Stream<UserModel?> getCurrentUserStream() {
+    final user = _firebaseAuth.currentUser;
+    if (user == null) return Stream.value(null);
+
+    return _firestore
+        .collection('users')
+        .doc(user.uid)
+        .snapshots()
+        .map((snapshot) {
+          if (snapshot.exists) {
+            return UserModel.fromFirestore(snapshot);
+          }
+          return null;
+        });
   }
 
   // Sign in with email AND password
@@ -54,6 +72,15 @@ class AuthService {
   // Sign out
   Future<void> signOut() async {
     return await _firebaseAuth.signOut();
+  }
+
+  // Reset Password
+  Future<void> resetPassword(String email) async {
+    try {
+      await _firebaseAuth.sendPasswordResetEmail(email: email);
+    } on FirebaseAuthException catch (e) {
+      throw Exception(e.code);
+    }
   }
 
   // Listen to the current user's role (Real-time)

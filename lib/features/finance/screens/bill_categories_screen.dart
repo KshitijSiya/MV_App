@@ -3,7 +3,8 @@ import 'package:mv_app/features/finance/models/bill_category_model.dart';
 import 'package:mv_app/features/finance/screens/bills_list_screen.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
 import 'package:mv_app/features/auth/services/auth_service.dart';
-import 'package:mv_app/features/finance/services/permission_service.dart';
+import 'package:mv_app/core/utils/empty_states.dart';
+import 'package:mv_app/core/utils/loading_messages.dart';
 
 class BillCategoriesScreen extends StatefulWidget {
   final int year;
@@ -66,41 +67,47 @@ class _BillCategoriesScreenState extends State<BillCategoriesScreen> {
       appBar: AppBar(
         title: Text('Bill Categories - ${widget.year}'),
       ),
-      body: StreamBuilder<List<BillCategory>>(
-        stream: _financeService.getBillCategoriesStream(widget.year),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return Center(child: Text('Error: ${snapshot.error}'));
-          }
-          if (!snapshot.hasData || snapshot.data!.isEmpty) {
-            return const Center(child: Text('No categories found.'));
-          }
-
-          final categories = snapshot.data!;
-
-          return ListView.builder(
-            itemCount: categories.length,
-            itemBuilder: (context, index) {
-              final category = categories[index];
-              return ListTile(
-                title: Text(category.name),
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => BillsListScreen(
-                        category: category,
-                      ),
-                    ),
-                  );
-                },
-              );
-            },
-          );
+      body: RefreshIndicator(
+        onRefresh: () async {
+          // Trigger rebuild by calling setState
+          setState(() {});
         },
+        child: StreamBuilder<List<BillCategory>>(
+          stream: _financeService.getBillCategoriesStream(widget.year),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const LoadingIndicator();
+            }
+            if (snapshot.hasError) {
+              return Center(child: Text('Error: ${snapshot.error}'));
+            }
+            if (!snapshot.hasData || snapshot.data!.isEmpty) {
+              return EmptyStates.noCategories;
+            }
+
+            final categories = snapshot.data!;
+
+            return ListView.builder(
+              itemCount: categories.length,
+              itemBuilder: (context, index) {
+                final category = categories[index];
+                return ListTile(
+                  title: Text(category.name),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => BillsListScreen(
+                          category: category,
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
+            );
+          },
+        ),
       ),
       floatingActionButton: StreamBuilder<String>(
         stream: AuthService().getUserRoleStream(),

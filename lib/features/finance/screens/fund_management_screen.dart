@@ -11,6 +11,8 @@ import 'package:mv_app/features/finance/services/finance_service.dart';
 import 'package:mv_app/features/finance/services/permission_service.dart';
 import 'package:mv_app/features/finance/utils/amount_input_formatter.dart';
 import 'package:mv_app/features/auth/services/user_service.dart';
+import 'package:mv_app/core/utils/empty_states.dart';
+import 'package:mv_app/core/utils/loading_messages.dart';
 
 class FundManagementScreen extends StatefulWidget {
   const FundManagementScreen({super.key});
@@ -444,167 +446,172 @@ class _FundManagementScreenState extends State<FundManagementScreen> {
         title: Text('Fund Management $_currentYear'),
       ),
       // --- NESTED STREAMS FOR CHART DATA ---
-      body: StreamBuilder<List<FundModel>>(
-        stream: _financeService.getFundsStream(_currentYear),
-        builder: (context, fundSnapshot) {
-          if (fundSnapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (fundSnapshot.hasError) {
-            return Center(child: Text('Error: ${fundSnapshot.error}'));
-          }
+      body: RefreshIndicator(
+        onRefresh: () async {
+          // Trigger rebuild by calling setState
+          setState(() {});
+        },
+        child: StreamBuilder<List<FundModel>>(
+          stream: _financeService.getFundsStream(_currentYear),
+          builder: (context, fundSnapshot) {
+            if (fundSnapshot.connectionState == ConnectionState.waiting) {
+              return const LoadingIndicator();
+            }
+            if (fundSnapshot.hasError) {
+              return Center(child: Text('Error: ${fundSnapshot.error}'));
+            }
 
-          final funds = fundSnapshot.data ?? [];
-          final double totalFunds =
-              funds.fold(0.0, (sum, item) => sum + item.amount);
+            final funds = fundSnapshot.data ?? [];
+            final double totalFunds =
+                funds.fold(0.0, (sum, item) => sum + item.amount);
 
-          // Inner Stream: Bills (Required to calculate Usage for chart)
-          return StreamBuilder<List<BillModel>>(
-              stream: _financeService.getAllBillsStream(_currentYear),
-              builder: (context, billSnapshot) {
-                final bills = billSnapshot.data ?? [];
+            // Inner Stream: Bills (Required to calculate Usage for chart)
+            return StreamBuilder<List<BillModel>>(
+                stream: _financeService.getAllBillsStream(_currentYear),
+                builder: (context, billSnapshot) {
+                  final bills = billSnapshot.data ?? [];
 
-                // Calculate for Chart
-                final double cashSpent = bills
-                    .where((b) => !b.isReimbursement)
-                    .fold(0.0, (sum, item) => sum + item.totalAmount);
-                final double pendingDues = bills
-                    .where((b) => b.isReimbursement)
-                    .fold(0.0, (sum, item) => sum + item.totalAmount);
+                  // Calculate for Chart
+                  final double cashSpent = bills
+                      .where((b) => !b.isReimbursement)
+                      .fold(0.0, (sum, item) => sum + item.totalAmount);
+                  final double pendingDues = bills
+                      .where((b) => b.isReimbursement)
+                      .fold(0.0, (sum, item) => sum + item.totalAmount);
 
-                return Column(
-                  children: [
-                    // 1. The New Budget Chart
-                    _buildBudgetChart(totalFunds, cashSpent, pendingDues),
+                  return Column(
+                    children: [
+                      // 1. The New Budget Chart
+                      _buildBudgetChart(totalFunds, cashSpent, pendingDues),
 
-                    // 2. The List of Funds
-                    Expanded(
-                      child: funds.isEmpty
-                          ? const Center(
-                              child: Text('No funds added for this year.'))
-                          : ListView.builder(
-                              itemCount: funds.length,
-                              itemBuilder: (context, index) {
-                                final fund = funds[index];
-                                return ListTile(
-                                  // CHANGED: Title shows Amount + Category Pill
-                                  title: Row(
-                                    children: [
-                                      Text(
-                                          formatAmountInIndian(fund.amount),
-                                          style: const TextStyle(
-                                              fontWeight: FontWeight.bold)),
-                                      const SizedBox(width: 8),
-                                      if (fund.category != null)
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 8, vertical: 2),
-                                          decoration: BoxDecoration(
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .primaryContainer,
-                                            borderRadius:
-                                                BorderRadius.circular(12),
+                      // 2. The List of Funds
+                      Expanded(
+                        child: funds.isEmpty
+                            ? EmptyStates.noFunds
+                            : ListView.builder(
+                                itemCount: funds.length,
+                                itemBuilder: (context, index) {
+                                  final fund = funds[index];
+                                  return ListTile(
+                                    // CHANGED: Title shows Amount + Category Pill
+                                    title: Row(
+                                      children: [
+                                        Text(
+                                            formatAmountInIndian(fund.amount),
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.bold)),
+                                        const SizedBox(width: 8),
+                                        if (fund.category != null)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 8, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .primaryContainer,
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                            ),
+                                            child: Text(
+                                              fund.category!,
+                                              style: TextStyle(
+                                                  fontSize: 12,
+                                                  color: Theme.of(context)
+                                                      .colorScheme
+                                                      .onPrimaryContainer),
+                                            ),
                                           ),
-                                          child: Text(
-                                            fund.category!,
-                                            style: TextStyle(
-                                                fontSize: 12,
-                                                color: Theme.of(context)
-                                                    .colorScheme
-                                                    .onPrimaryContainer),
-                                          ),
+                                      ],
+                                    ),
+                                    // CHANGED: Subtitle format with "Added by" tag
+                                    subtitle: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text('From: ${fund.receivedFrom}',
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.w500)),
+                                        Text(
+                                          '${DateFormat.yMMMd().format(fund.dateReceived)} • Handled by: ${fund.handledBy}',
+                                          style: TextStyle(
+                                              fontSize: 12,
+                                              color: Colors.grey[600]),
                                         ),
-                                    ],
-                                  ),
-                                  // CHANGED: Subtitle format with "Added by" tag
-                                  subtitle: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text('From: ${fund.receivedFrom}',
-                                          style: const TextStyle(
-                                              fontWeight: FontWeight.w500)),
-                                      Text(
-                                        '${DateFormat.yMMMd().format(fund.dateReceived)} • Handled by: ${fund.handledBy}',
-                                        style: TextStyle(
-                                            fontSize: 12,
-                                            color: Colors.grey[600]),
-                                      ),
-                                      // Added by tag with username and timestamp
-                                      FutureBuilder<String>(
-                                        future: UserService().getUsernameByUid(fund.createdBy),
-                                        builder: (context, snapshot) {
-                                          if (snapshot.connectionState == ConnectionState.waiting) {
+                                        // Added by tag with username and timestamp
+                                        FutureBuilder<String>(
+                                          future: UserService().getUsernameByUid(fund.createdBy),
+                                          builder: (context, snapshot) {
+                                            if (snapshot.connectionState == ConnectionState.waiting) {
+                                              return Text(
+                                                'Added by: ...',
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: Colors.grey[500],
+                                                  fontStyle: FontStyle.italic,
+                                                ),
+                                              );
+                                            }
+                                            final username = snapshot.data ?? 'Unknown';
+                                            final dateTimeStr = DateFormat('MMM dd, yyyy • h:mm a').format(fund.createdAt);
                                             return Text(
-                                              'Added by: ...',
+                                              'Added by: $username on $dateTimeStr',
                                               style: TextStyle(
                                                 fontSize: 11,
                                                 color: Colors.grey[500],
                                                 fontStyle: FontStyle.italic,
                                               ),
                                             );
-                                          }
-                                          final username = snapshot.data ?? 'Unknown';
-                                          final dateTimeStr = DateFormat('MMM dd, yyyy • h:mm a').format(fund.createdAt);
-                                          return Text(
-                                            'Added by: $username on $dateTimeStr',
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              color: Colors.grey[500],
-                                              fontStyle: FontStyle.italic,
+                                          },
+                                        ),
+                                      ],
+                                    ),
+                                    trailing: StreamBuilder<String>(
+                                      stream: _authService.getUserRoleStream(),
+                                      builder: (context, snapshot) {
+                                        if (snapshot.connectionState == ConnectionState.waiting) {
+                                          return const SizedBox.shrink();
+                                        }
+
+                                        final currentUser = _authService.getCurrentUser();
+                                        final role = snapshot.data ?? 'Viewer';
+                                        
+                                        // Check: Can user delete this fund?
+                                        final canDelete = PermissionService.canDeleteFund(
+                                          fund: fund,
+                                          currentUserUid: currentUser?.uid ?? '',
+                                          currentUserRole: role,
+                                        );
+
+                                        // If Viewer OR (Member who is not creator OR time expired): hide menu entirely
+                                        if (!canDelete) {
+                                          return const SizedBox.shrink();
+                                        }
+
+                                        // Otherwise (creator within time window), show delete button
+                                        return PopupMenuButton<String>(
+                                          onSelected: (value) {
+                                            if (value == 'delete') {
+                                              _showDeleteConfirmDialog(fund);
+                                            }
+                                          },
+                                          itemBuilder: (BuildContext context) => [
+                                            const PopupMenuItem(
+                                              value: 'delete',
+                                              child: Text('Delete'),
                                             ),
-                                          );
-                                        },
-                                      ),
-                                    ],
-                                  ),
-                                  trailing: StreamBuilder<String>(
-                                    stream: _authService.getUserRoleStream(),
-                                    builder: (context, snapshot) {
-                                      if (snapshot.connectionState == ConnectionState.waiting) {
-                                        return const SizedBox.shrink();
-                                      }
-
-                                      final currentUser = _authService.getCurrentUser();
-                                      final role = snapshot.data ?? 'Viewer';
-                                      
-                                      // Check: Can user delete this fund?
-                                      final canDelete = PermissionService.canDeleteFund(
-                                        fund: fund,
-                                        currentUserUid: currentUser?.uid ?? '',
-                                        currentUserRole: role,
-                                      );
-
-                                      // If Viewer OR (Member who is not creator OR time expired): hide menu entirely
-                                      if (!canDelete) {
-                                        return const SizedBox.shrink();
-                                      }
-
-                                      // Otherwise (creator within time window), show delete button
-                                      return PopupMenuButton<String>(
-                                        onSelected: (value) {
-                                          if (value == 'delete') {
-                                            _showDeleteConfirmDialog(fund);
-                                          }
-                                        },
-                                        itemBuilder: (BuildContext context) => [
-                                          const PopupMenuItem(
-                                            value: 'delete',
-                                            child: Text('Delete'),
-                                          ),
-                                        ],
-                                      );
-                                    },
-                                  ),
-                                );
-                              },
-                            ),
-                    ),
-                  ],
-                );
-              });
-        },
+                                          ],
+                                        );
+                                      },
+                                    ),
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
+                  );
+                });
+          },
+        ),
       ),
       floatingActionButton: StreamBuilder<String>(
         stream: _authService.getUserRoleStream(),

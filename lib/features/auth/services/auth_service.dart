@@ -77,8 +77,20 @@ class AuthService {
   // Reset Password
   Future<void> resetPassword(String email) async {
     try {
+      // First check if the email exists
+      final signInMethods = await _firebaseAuth.fetchSignInMethodsForEmail(email);
+      
+      if (signInMethods.isEmpty) {
+        // Account doesn't exist
+        throw Exception('Account not found. Please check your email or sign up.');
+      }
+      
+      // Account exists, send reset email
       await _firebaseAuth.sendPasswordResetEmail(email: email);
     } on FirebaseAuthException catch (e) {
+      if (e.code == 'invalid-email') {
+        throw Exception('Invalid email address.');
+      }
       throw Exception(e.code);
     }
   }

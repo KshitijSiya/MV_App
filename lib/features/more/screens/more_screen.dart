@@ -276,7 +276,7 @@ class _MoreScreenState extends State<MoreScreen> {
             ),
             const Divider(height: 24),
             Text(
-              'Version: v2.1',
+              'Version: v2.2',
               style: TextStyle(
                 fontWeight: FontWeight.w500,
                 color: Theme.of(context).colorScheme.primary,

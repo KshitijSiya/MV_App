@@ -106,7 +106,12 @@ class _EditBillScreenState extends State<EditBillScreen> {
   Future<void> _pickImage(ImageSource source) async {
     final ImagePicker picker = ImagePicker();
     try {
-      final XFile? image = await picker.pickImage(source: source);
+      final XFile? image = await picker.pickImage(
+        source: source,
+        imageQuality: 80,
+        maxWidth: 1280,
+        maxHeight: 1280,
+      );
       
       if (image == null) return;
 
@@ -304,10 +309,14 @@ class _EditBillScreenState extends State<EditBillScreen> {
     }
     // Case 2: Existing Image (and NOT deleted)
     if (_existingImageUrl != null && !_isDeletingImage) {
+      final String optimizedUrl = StorageService.getOptimizedImageUrl(
+        _existingImageUrl!,
+        maxWidth: 1600,
+      );
       return ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: Image.network(
-          _existingImageUrl!,
+          optimizedUrl,
           height: 200,
           width: double.infinity,
           fit: BoxFit.cover,

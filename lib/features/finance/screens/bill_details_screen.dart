@@ -7,6 +7,7 @@ import 'package:mv_app/features/finance/screens/edit_bill_screen.dart';
 import 'package:mv_app/features/finance/screens/bill_log_screen.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
 import 'package:mv_app/features/finance/services/permission_service.dart';
+import 'package:mv_app/features/finance/services/storage_service.dart';
 import 'package:mv_app/features/auth/services/auth_service.dart';
 import 'package:mv_app/features/auth/services/user_service.dart';
 import 'package:mv_app/features/finance/utils/amount_input_formatter.dart';
@@ -267,7 +268,10 @@ class BillDetailsScreen extends StatelessWidget {
   // Helper method to keep build method clean
   Widget _buildReceiptImage(BillModel bill) {
     // Check Cloudinary URL first, then fallback to Firebase URL (legacy)
-    final String? displayUrl = bill.receiptUrl ?? bill.imageUrl;
+    final String? rawDisplayUrl = bill.receiptUrl ?? bill.imageUrl;
+    final String? displayUrl = rawDisplayUrl == null
+        ? null
+        : StorageService.getOptimizedImageUrl(rawDisplayUrl, maxWidth: 1600);
     
     if (displayUrl != null && displayUrl.isNotEmpty) {
       return ClipRRect(

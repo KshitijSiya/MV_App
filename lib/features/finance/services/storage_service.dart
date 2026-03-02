@@ -17,11 +17,31 @@ class StorageService {
     _cloudinary = CloudinaryPublic(_cloudName, _uploadPreset, cache: false);
   }
 
+  static String getOptimizedImageUrl(String url, {int maxWidth = 1280}) {
+    if (!url.contains('res.cloudinary.com') || !url.contains('/image/upload/')) {
+      return url;
+    }
+
+    if (url.contains('/image/upload/f_auto,q_auto,')) {
+      return url;
+    }
+
+    return url.replaceFirst(
+      '/image/upload/',
+      '/image/upload/f_auto,q_auto,w_$maxWidth,c_limit/',
+    );
+  }
+
   /// Picks an image from the user's gallery.
   Future<XFile?> pickImage() async {
     try {
       final XFile? file =
-          await _imagePicker.pickImage(source: ImageSource.gallery);
+          await _imagePicker.pickImage(
+            source: ImageSource.gallery,
+            imageQuality: 80,
+            maxWidth: 1280,
+            maxHeight: 1280,
+          );
       return file;
     } catch (e) {
       print('Error picking image: $e');

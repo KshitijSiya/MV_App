@@ -8,8 +8,10 @@ import 'package:mv_app/features/finance/models/bill_model.dart';
 import 'package:mv_app/features/finance/models/fund_model.dart';
 import 'package:mv_app/features/finance/screens/bills_list_screen.dart';
 import 'package:mv_app/features/finance/screens/fund_management_screen.dart';
+import 'package:mv_app/features/more/screens/profile_screen.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
 import 'package:mv_app/features/auth/services/auth_service.dart';
+import 'package:mv_app/features/auth/models/user_model.dart';
 import 'package:mv_app/core/utils/empty_states.dart';
 import 'package:mv_app/core/utils/loading_messages.dart';
 
@@ -198,6 +200,42 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
       appBar: AppBar(
         automaticallyImplyLeading: false,
         title: Text('Finance Overview $_currentYear'),
+        actions: [
+          StreamBuilder<UserModel?>(
+            stream: _authService.getCurrentUserStream(),
+            builder: (context, snapshot) {
+              final userModel = snapshot.data;
+              if (userModel == null) return const SizedBox.shrink();
+              
+              return Padding(
+                padding: const EdgeInsets.only(right: 8.0),
+                child: IconButton(
+                  tooltip: 'Profile & Settings',
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => const ProfileScreen(),
+                      ),
+                    );
+                  },
+                  icon: CircleAvatar(
+                    radius: 16,
+                    backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+                    child: Text(
+                      userModel.username.isNotEmpty ? userModel.username[0].toUpperCase() : 'U',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: Theme.of(context).colorScheme.onPrimaryContainer,
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }
+          ),
+        ],
       ),
       body: Column(
           children: [

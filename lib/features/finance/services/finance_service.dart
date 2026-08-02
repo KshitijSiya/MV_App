@@ -4,9 +4,51 @@ import 'package:mv_app/features/finance/models/bill_model.dart';
 import 'package:mv_app/features/finance/models/shopping_list_item_model.dart';
 import 'package:mv_app/features/finance/models/fund_model.dart';
 import 'package:mv_app/features/finance/models/bill_log_model.dart';
+import 'package:mv_app/features/finance/models/festival_model.dart';
+import 'package:mv_app/features/finance/models/festival_fund_model.dart';
 
 class FinanceService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+
+  // --- Festival Methods ---
+  Stream<List<FestivalModel>> getFestivalsStream(int year) {
+    return _firestore
+        .collection('festivals')
+        .where('year', isEqualTo: year)
+        .where('isDeleted', isEqualTo: false)
+        // Removed orderBy to avoid requiring a composite index in Firebase Console
+        .snapshots()
+        .map((snapshot) {
+      final festivals = snapshot.docs.map((doc) => FestivalModel.fromFirestore(doc)).toList();
+      // Sort in memory instead (descending by startDate)
+      festivals.sort((a, b) => b.startDate.compareTo(a.startDate));
+      return festivals;
+    });
+  }
+
+  Future<void> addFestival({
+    required String name,
+    required int year,
+    required String type,
+    required DateTime startDate,
+    required DateTime endDate,
+    required String createdBy,
+  }) async {
+    final docRef = _firestore.collection('festivals').doc();
+    final festival = FestivalModel(
+      id: docRef.id,
+      name: name,
+      year: year,
+      type: type,
+      startDate: startDate,
+      endDate: endDate,
+      isDeleted: false,
+      createdBy: createdBy,
+      createdAt: DateTime.now(),
+    );
+    await docRef.set(festival.toMap());
+  }
+  // --- End of Festival Methods ---
 
   // Bill Methods
   // Creates a new bill and returns the Firestore-generated document ID
@@ -200,12 +242,27 @@ class FinanceService {
   Stream<List<BillModel>> getAllBillsStream(int year) {
     return _firestore
         .collectionGroup('bills')
-        .where('year', isEqualTo: year)
-        .where('isDeleted', isEqualTo: false)
+        // Removed where filters to avoid requiring a composite index in Firebase Console
         .snapshots()
         .map((snapshot) {
       return snapshot.docs
+          .where((doc) => doc.reference.path.startsWith('festivals/'))
           .map((doc) => BillModel.fromFirestore(doc))
+          .where((bill) => bill.year == year && !bill.isDeleted)
+          .toList();
+    });
+  }
+
+  Stream<List<FestivalFundModel>> getAllFestivalFundsStream(int year) {
+    return _firestore
+        .collectionGroup('funds')
+        // Removed where filters to avoid requiring a composite index in Firebase Console
+        .snapshots()
+        .map((snapshot) {
+      return snapshot.docs
+          .where((doc) => doc.reference.path.startsWith('festivals/'))
+          .map((doc) => FestivalFundModel.fromFirestore(doc))
+          .where((fund) => fund.year == year && !fund.isDeleted)
           .toList();
     });
   }

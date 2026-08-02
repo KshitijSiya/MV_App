@@ -5,14 +5,14 @@ import 'package:mv_app/features/auth/models/user_model.dart';
 import 'package:mv_app/features/more/providers/theme_provider.dart';
 import 'package:intl/intl.dart';
 
-class MoreScreen extends StatefulWidget {
-  const MoreScreen({super.key});
+class ProfileScreen extends StatefulWidget {
+  const ProfileScreen({super.key});
 
   @override
-  State<MoreScreen> createState() => _MoreScreenState();
+  State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _MoreScreenState extends State<MoreScreen> {
+class _ProfileScreenState extends State<ProfileScreen> {
   final AuthService _authService = AuthService();
 
   Future<void> _showLogoutConfirmation() async {
@@ -36,6 +36,8 @@ class _MoreScreenState extends State<MoreScreen> {
     );
 
     if (confirmed == true && mounted) {
+      // Pop the profile screen first before signing out to avoid routing issues
+      Navigator.pop(context);
       await _authService.signOut();
     }
   }
@@ -56,7 +58,7 @@ class _MoreScreenState extends State<MoreScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('More'),
+        title: const Text('Profile & Settings'),
       ),
       body: StreamBuilder<UserModel?>(
         stream: _authService.getCurrentUserStream(),
@@ -276,16 +278,16 @@ class _MoreScreenState extends State<MoreScreen> {
             ),
             const Divider(height: 24),
             Text(
-              'Version: v2.2',
+              'Version: v3.0',
               style: TextStyle(
                 fontWeight: FontWeight.w500,
                 color: Theme.of(context).colorScheme.primary,
               ),
             ),
             const SizedBox(height: 8),
-            const Text(
-              'Released: March 2026',
-              style: TextStyle(color: Colors.grey),
+            Text(
+              'Released: ${DateFormat('MMMM yyyy').format(DateTime.now())}',
+              style: const TextStyle(color: Colors.grey),
             ),
             const Divider(height: 24),
             Text(
@@ -296,9 +298,8 @@ class _MoreScreenState extends State<MoreScreen> {
             ),
             const SizedBox(height: 8),
             _buildFeatureItem('Role-based access control'),
-            _buildFeatureItem('Fund management with category tracking'),
-            _buildFeatureItem('Complete audit trail'),
-            _buildFeatureItem('Real-time expense tracking and reporting'),
+            _buildFeatureItem('Fund management & Auditing'),
+            _buildFeatureItem('Real-time expense tracking'),
             const SizedBox(height: 16),
             Text(
               'Future Plans',

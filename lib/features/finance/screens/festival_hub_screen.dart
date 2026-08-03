@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:mv_app/features/finance/models/festival_model.dart';
 import 'package:mv_app/features/finance/models/festival_bill_model.dart';
@@ -98,6 +99,10 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                             : null,
                       ),
                       keyboardType: TextInputType.number,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(7),
+                      ],
                       autofocus: true,
                     ),
                     const SizedBox(height: 8),

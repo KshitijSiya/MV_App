@@ -245,14 +245,14 @@ class BillDetailsScreen extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             
-            _buildReceiptImage(festivalBill),
+            _buildReceiptImage(festivalBill, context),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildReceiptImage(FestivalBillModel bill) {
+  Widget _buildReceiptImage(FestivalBillModel bill, BuildContext context) {
     final String? rawDisplayUrl = bill.receiptUrl ?? bill.imageUrl;
     final String? displayUrl = rawDisplayUrl == null
         ? null

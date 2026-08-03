@@ -63,12 +63,13 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
   }
 
   // --- Add Fund Dialog ---
-  void _showAddFundDialog() {
+  void _showAddFundDialog(double currentCashBalance) {
     if (_currentFestival == null) return;
     
     final TextEditingController amountController = TextEditingController();
     final TextEditingController receivedFromController = TextEditingController();
     final TextEditingController handledByController = TextEditingController();
+    bool isRefund = false;
     bool isLoading = false;
 
     showDialog(
@@ -77,25 +78,50 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              title: const Text('Add Fund Contribution'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: amountController,
-                    decoration: const InputDecoration(labelText: 'Amount (₹)'),
-                    keyboardType: TextInputType.number,
-                    autofocus: true,
-                  ),
-                  TextField(
-                    controller: receivedFromController,
-                    decoration: const InputDecoration(labelText: 'Received From', hintText: 'e.g., John Doe'),
-                  ),
-                  TextField(
-                    controller: handledByController,
-                    decoration: const InputDecoration(labelText: 'Handled By', hintText: 'e.g., Society Treasurer'),
-                  ),
-                ],
+              title: Text(isRefund ? 'Refund / Settlement' : 'Add Fund Contribution'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SwitchListTile(
+                      title: const Text('Is Refund / Settlement?'),
+                      subtitle: const Text('Reduces total collected funds'),
+                      value: isRefund,
+                      onChanged: (val) {
+                        setDialogState(() {
+                          isRefund = val;
+                        });
+                      },
+                    ),
+                    TextField(
+                      controller: amountController,
+                      decoration: InputDecoration(
+                        labelText: isRefund ? 'Refund Amount (₹)' : 'Amount (₹)',
+                        suffixIcon: isRefund && currentCashBalance > 0
+                            ? TextButton(
+                                onPressed: () {
+                                  amountController.text = currentCashBalance.toInt().toString();
+                                },
+                                child: Text('Autofill (₹${currentCashBalance.toInt()})'),
+                              )
+                            : null,
+                      ),
+                      keyboardType: TextInputType.number,
+                      autofocus: true,
+                    ),
+                    TextField(
+                      controller: receivedFromController,
+                      decoration: InputDecoration(
+                        labelText: isRefund ? 'Refunded To' : 'Received From',
+                        hintText: isRefund ? 'e.g., John Doe, Member' : 'e.g., John Doe',
+                      ),
+                    ),
+                    TextField(
+                      controller: handledByController,
+                      decoration: const InputDecoration(labelText: 'Handled By', hintText: 'e.g., Society Treasurer'),
+                    ),
+                  ],
+                ),
               ),
               actions: [
                 TextButton(
@@ -106,18 +132,19 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                   onPressed: isLoading
                       ? null
                       : () async {
-                          final amount = int.tryParse(amountController.text) ?? 0;
-                          if (amount > 0 && receivedFromController.text.isNotEmpty) {
+                          final rawAmount = int.tryParse(amountController.text) ?? 0;
+                          if (rawAmount > 0 && receivedFromController.text.isNotEmpty) {
                             setDialogState(() {
                               isLoading = true;
                             });
 
                             final currentUser = _authService.getCurrentUser();
                             if (currentUser != null) {
+                              final finalAmount = isRefund ? -rawAmount : rawAmount;
                               final newFund = FestivalFundModel(
                                 id: '',
                                 festivalId: _currentFestivalId,
-                                amount: amount,
+                                amount: finalAmount,
                                 dateReceived: DateTime.now(),
                                 year: _currentFestival!.year,
                                 createdBy: currentUser.uid,
@@ -425,8 +452,14 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
         return Card(
           margin: const EdgeInsets.only(bottom: 8),
           child: ListTile(
-            leading: const CircleAvatar(
-              child: Icon(Icons.currency_rupee),
+            leading: CircleAvatar(
+              backgroundColor: fund.amount < 0
+                  ? Colors.red.withOpacity(0.1)
+                  : Theme.of(context).colorScheme.primaryContainer,
+              child: Icon(
+                fund.amount < 0 ? Icons.undo : Icons.currency_rupee,
+                color: fund.amount < 0 ? Colors.red : Theme.of(context).colorScheme.onPrimaryContainer,
+              ),
             ),
             title: Text(fund.receivedFrom, style: const TextStyle(fontWeight: FontWeight.bold)),
             subtitle: Text(
@@ -437,10 +470,10 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
               children: [
                 Text(
                   _currencyFormat.format(fund.amount),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 16,
-                    color: Colors.blue,
+                    color: fund.amount < 0 ? Colors.red : Colors.blue,
                   ),
                 ),
                 StreamBuilder<String>(
@@ -658,7 +691,7 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                         const SizedBox(width: 16),
                         Expanded(
                           child: ElevatedButton.icon(
-                            onPressed: _showAddFundDialog,
+                            onPressed: () => _showAddFundDialog(totalFunds - cashSpent),
                             icon: const Icon(Icons.volunteer_activism),
                             label: const Text('Add Fund'),
                           ),

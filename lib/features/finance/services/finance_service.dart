@@ -699,14 +699,6 @@ class FinanceService {
 
     await docRef.set(fundWithId.toMap());
 
-    // Create Audit Log nested under this specific fund: festivals/{id}/funds/{fundId}/logs/{logId}
-    await docRef.collection('logs').add({
-      'action': 'created',
-      'changedBy': fund.createdBy,
-      'changedByUsername': username,
-      'timestamp': Timestamp.fromDate(now),
-    });
-
     return docRef.id;
   }
 
@@ -739,14 +731,6 @@ class FinanceService {
     );
 
     await docRef.update(updatedFund.toMap());
-
-    // Create Audit Log nested under this specific fund
-    await docRef.collection('logs').add({
-      'action': 'edited',
-      'changedBy': editedBy,
-      'changedByUsername': editedByUsername,
-      'timestamp': Timestamp.fromDate(now),
-    });
   }
 
   Future<void> deleteFestivalFund({

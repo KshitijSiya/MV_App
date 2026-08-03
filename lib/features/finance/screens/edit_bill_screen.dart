@@ -1,11 +1,10 @@
 // lib/features/finance/screens/edit_bill_screen.dart
-// --- WEB-COMPATIBLE + CLOUDINARY INTEGRATION ---
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
-import 'package:mv_app/features/finance/models/bill_model.dart';
+import 'package:mv_app/features/finance/models/festival_bill_model.dart';
 import 'package:mv_app/features/finance/services/storage_service.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
 import 'package:mv_app/features/finance/services/permission_service.dart';
@@ -14,13 +13,11 @@ import 'package:mv_app/features/auth/services/user_service.dart';
 import 'package:mv_app/features/finance/utils/amount_input_formatter.dart';
 
 class EditBillScreen extends StatefulWidget {
-  final BillModel bill;
-  final String categoryId;
+  final FestivalBillModel festivalBill;
 
   const EditBillScreen({
     super.key,
-    required this.bill,
-    required this.categoryId,
+    required this.festivalBill,
   });
 
   @override
@@ -36,34 +33,27 @@ class _EditBillScreenState extends State<EditBillScreen> {
   late bool _isReimbursement;
   late DateTime _selectedDate;
 
-  // ADDED: Instance of StorageService
   final StorageService _storageService = StorageService();
 
   XFile? _newImage;
   String? _existingImageUrl;
   bool _isLoading = false;
-  bool _isDeletingImage = false; // Track if user clicked "Remove"
+  bool _isDeletingImage = false;
 
   @override
   void initState() {
     super.initState();
-    
-    // RBAC Check: Verify user has permission to edit
     _checkEditPermission();
     
-    _titleController = TextEditingController(text: widget.bill.title);
-    _amountController =
-        TextEditingController(text: widget.bill.totalAmount.toString());
-    _descriptionController =
-        TextEditingController(text: widget.bill.description);
-    _paidByController = TextEditingController(text: widget.bill.paidBy ?? '');
-    _isReimbursement = widget.bill.isReimbursement;
-    _selectedDate = widget.bill.receiptDate;
-    _existingImageUrl = widget.bill.receiptUrl;
+    _titleController = TextEditingController(text: widget.festivalBill.title);
+    _amountController = TextEditingController(text: widget.festivalBill.totalAmount.toString());
+    _descriptionController = TextEditingController(text: widget.festivalBill.description);
+    _paidByController = TextEditingController(text: widget.festivalBill.paidBy ?? '');
+    _isReimbursement = widget.festivalBill.isReimbursement;
+    _selectedDate = widget.festivalBill.receiptDate;
+    _existingImageUrl = widget.festivalBill.receiptUrl;
   }
 
-  /// Check if current user has permission to edit this bill
-  /// Pops screen if permission denied
   void _checkEditPermission() {
     final authService = AuthService();
     final currentUser = authService.getCurrentUser();
@@ -75,7 +65,7 @@ class _EditBillScreenState extends State<EditBillScreen> {
       }
       
       final canEdit = PermissionService.canEditBill(
-        bill: widget.bill,
+        bill: widget.festivalBill,
         currentUserUid: currentUser.uid,
         currentUserRole: role,
       );
@@ -85,7 +75,7 @@ class _EditBillScreenState extends State<EditBillScreen> {
           Navigator.of(context).pop();
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Edit permission denied. Can only edit own bills within 1 hour.'),
+              content: Text('Edit permission denied.'),
             ),
           );
         }
@@ -102,7 +92,6 @@ class _EditBillScreenState extends State<EditBillScreen> {
     super.dispose();
   }
 
-  // --- 1. WEB-SAFE PICKER ---
   Future<void> _pickImage(ImageSource source) async {
     final ImagePicker picker = ImagePicker();
     try {
@@ -115,14 +104,13 @@ class _EditBillScreenState extends State<EditBillScreen> {
       
       if (image == null) return;
 
-      // Size check (5MB)
       final int fileSize = await image.length();
       if (fileSize > 5 * 1024 * 1024) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-             content: Text('Image is too large. Please pick a file under 5MB.'),
-             backgroundColor: Colors.red,
+            content: Text('Image is too large. Please pick a file under 5MB.'),
+            backgroundColor: Colors.red,
           )
         );
         return;
@@ -130,7 +118,7 @@ class _EditBillScreenState extends State<EditBillScreen> {
 
       setState(() {
         _newImage = image;
-        _isDeletingImage = false; // New image overrides delete
+        _isDeletingImage = false; 
       });
     } catch (e) {
       print('Error picking image: $e');
@@ -164,13 +152,6 @@ class _EditBillScreenState extends State<EditBillScreen> {
     );
   }
 
-  void _removeImage() {
-    setState(() {
-      _newImage = null;
-      _isDeletingImage = true;
-    });
-  }
-
   Future<void> _presentDatePicker() async {
     final DateTime? picked = await showDatePicker(
       context: context,
@@ -185,17 +166,23 @@ class _EditBillScreenState extends State<EditBillScreen> {
     }
   }
 
-  // --- 2. WEB-SAFE SAVE (Updated for Cloudinary) ---
-  Future<void> _updateBill() async {
+  void _removeExistingImage() {
+    setState(() {
+      _newImage = null;
+      _existingImageUrl = null;
+      _isDeletingImage = true;
+    });
+  }
+
+  Future<void> _saveBill() async {
     if (!_formKey.currentState!.validate()) {
       return;
     }
 
-    // Real-time permission check (in case window expired)
     final authService = AuthService();
     final currentUser = authService.getCurrentUser();
     final role = await authService.getUserRoleStream().first;
-    
+
     if (currentUser == null) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -206,7 +193,7 @@ class _EditBillScreenState extends State<EditBillScreen> {
     }
     
     final canEdit = PermissionService.canEditBill(
-      bill: widget.bill,
+      bill: widget.festivalBill,
       currentUserUid: currentUser.uid,
       currentUserRole: role,
     );
@@ -214,7 +201,7 @@ class _EditBillScreenState extends State<EditBillScreen> {
     if (!canEdit) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Edit window closed (1 hour limit)')),
+          const SnackBar(content: Text('Edit window closed')),
         );
       }
       return;
@@ -225,32 +212,30 @@ class _EditBillScreenState extends State<EditBillScreen> {
     });
 
     try {
-      String? imageUrl = widget.bill.receiptUrl;
-      String? storagePath = widget.bill.storagePath;
+      String? imageUrl = widget.festivalBill.receiptUrl;
+      String? storagePath = widget.festivalBill.storagePath;
 
-      // CASE A: User picked a NEW image
       if (_newImage != null) {
-        final String billImageId = '${DateTime.now().millisecondsSinceEpoch}_${widget.bill.id}';
+        final String billImageId = '${DateTime.now().millisecondsSinceEpoch}_${widget.festivalBill.id}';
         imageUrl = await _storageService.uploadReceiptImage(_newImage!, billImageId);
         storagePath = null;
       } 
-      // CASE B: User removed existing image
       else if (_isDeletingImage) {
         imageUrl = null;
         storagePath = null;
       }
 
-      // Update Firestore with new timestamps and editor tracking
-      final updatedBill = BillModel(
-        id: widget.bill.id,
+      final updatedBill = FestivalBillModel(
+        id: widget.festivalBill.id,
+        festivalId: widget.festivalBill.festivalId,
         title: _titleController.text,
         totalAmount: int.parse(_amountController.text),
         description: _descriptionController.text,
         receiptDate: _selectedDate,
-        year: widget.bill.year,
-        createdBy: widget.bill.createdBy,
-        isDeleted: widget.bill.isDeleted,
-        createdAt: widget.bill.createdAt,
+        year: widget.festivalBill.year,
+        createdBy: widget.festivalBill.createdBy,
+        isDeleted: widget.festivalBill.isDeleted,
+        createdAt: widget.festivalBill.createdAt,
         updatedAt: DateTime.now(),
         lastEditedBy: currentUser.uid,
         receiptUrl: imageUrl,
@@ -259,10 +244,9 @@ class _EditBillScreenState extends State<EditBillScreen> {
         isReimbursement: _isReimbursement,
       );
 
-      // Save using FinanceService (handles audit log)
       final username = await UserService().getUsernameByUid(currentUser.uid) ?? 'Unknown';
-      await FinanceService().updateBill(
-        categoryId: widget.categoryId,
+      await FinanceService().updateFestivalBill(
+        festivalId: widget.festivalBill.festivalId,
         bill: updatedBill,
         editedBy: currentUser.uid,
         editedByUsername: username,
@@ -278,7 +262,7 @@ class _EditBillScreenState extends State<EditBillScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error updating bill: $e')),
+          SnackBar(content: Text('Failed to update bill: $e')),
         );
       }
     } finally {
@@ -290,44 +274,59 @@ class _EditBillScreenState extends State<EditBillScreen> {
     }
   }
 
-  // --- 3. WEB-SAFE IMAGE PREVIEW ---
   Widget _buildImagePreview() {
-    // Case 1: New Image Selected
     if (_newImage != null) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: FutureBuilder<Uint8List>(
-          future: _newImage!.readAsBytes(),
-          builder: (context, snapshot) {
-             if (snapshot.hasData) {
-               return Image.memory(snapshot.data!, height: 200, fit: BoxFit.cover, width: double.infinity);
-             }
-             return Container(height: 200, color: Colors.grey[200], child: const Center(child: CircularProgressIndicator()));
-          },
-        ),
+      return Column(
+        children: [
+          const Text('New Image Preview:'),
+          const SizedBox(height: 8),
+          FutureBuilder<Uint8List>(
+            future: _newImage!.readAsBytes(),
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const CircularProgressIndicator();
+              }
+              if (snapshot.hasData) {
+                return Image.memory(
+                  snapshot.data!,
+                  height: 200,
+                  fit: BoxFit.cover,
+                );
+              }
+              return const Text('Error loading preview');
+            },
+          ),
+          TextButton(
+            onPressed: _removeExistingImage,
+            child: const Text('Remove Image'),
+          )
+        ],
       );
     }
-    // Case 2: Existing Image (and NOT deleted)
-    if (_existingImageUrl != null && !_isDeletingImage) {
-      final String optimizedUrl = StorageService.getOptimizedImageUrl(
-        _existingImageUrl!,
-        maxWidth: 1600,
-      );
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: Image.network(
-          optimizedUrl,
-          height: 200,
-          width: double.infinity,
-          fit: BoxFit.cover,
-          loadingBuilder: (ctx, child, progress) {
-             if (progress == null) return child;
-             return Container(height: 200, color: Colors.grey[200], child: const Center(child: CircularProgressIndicator()));
-          },
-        ),
+
+    final String? rawDisplayUrl = _existingImageUrl ?? widget.festivalBill.imageUrl;
+    final String? displayUrl = rawDisplayUrl == null
+        ? null
+        : StorageService.getOptimizedImageUrl(rawDisplayUrl, maxWidth: 800);
+
+    if (displayUrl != null && displayUrl.isNotEmpty) {
+      return Column(
+        children: [
+          const Text('Current Image:'),
+          const SizedBox(height: 8),
+          Image.network(
+            displayUrl,
+            height: 200,
+            fit: BoxFit.cover,
+          ),
+          TextButton(
+            onPressed: _removeExistingImage,
+            child: const Text('Remove Current Image', style: TextStyle(color: Colors.red)),
+          ),
+        ],
       );
     }
-    // Case 3: No Image
+
     return Container(
       height: 100,
       width: double.infinity,
@@ -338,7 +337,7 @@ class _EditBillScreenState extends State<EditBillScreen> {
       ),
       child: Center(
         child: Text(
-          'No receipt attached.',
+          'No receipt image uploaded.',
           style: TextStyle(color: Colors.grey[600]),
         ),
       ),
@@ -348,7 +347,9 @@ class _EditBillScreenState extends State<EditBillScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Edit Bill')),
+      appBar: AppBar(
+        title: const Text('Edit Bill'),
+      ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : SingleChildScrollView(
@@ -360,108 +361,96 @@ class _EditBillScreenState extends State<EditBillScreen> {
                   children: [
                     TextFormField(
                       controller: _titleController,
-                      decoration: const InputDecoration(labelText: 'Title'),
-                      validator: (val) =>
-                          val == null || val.isEmpty ? 'Enter a title' : null,
+                      decoration: const InputDecoration(
+                        labelText: 'Title',
+                        border: OutlineInputBorder(),
+                      ),
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) {
+                          return 'Please enter a title';
+                        }
+                        return null;
+                      },
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: _amountController,
-                      decoration: const InputDecoration(labelText: 'Amount (₹)'),
+                      decoration: const InputDecoration(
+                        labelText: 'Amount (₹)',
+                        border: OutlineInputBorder(),
+                      ),
                       keyboardType: TextInputType.number,
                       inputFormatters: [AmountInputFormatter()],
-                      validator: (val) {
-                        if (val == null || val.isEmpty) return 'Enter amount';
-                        if (int.tryParse(val) == null) return 'Invalid number';
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) {
+                          return 'Please enter an amount';
+                        }
+                        final amount = int.tryParse(value);
+                        if (amount == null || amount <= 0) {
+                          return 'Please enter a valid amount';
+                        }
                         return null;
                       },
                     ),
-
-                    const SizedBox(height: 16),
-                    SwitchListTile(
-                      title: Text(
-                        _isReimbursement ? 'Reimbursement Pending' : 'Paid from Fund',
-                        style: TextStyle(
-                          color: _isReimbursement ? Colors.red : Colors.green,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      value: _isReimbursement,
-                      onChanged: (val) => setState(() => _isReimbursement = val),
-                    ),
-                    TextFormField(
-                      controller: _paidByController,
-                      decoration: const InputDecoration(labelText: 'Paid By (Optional)'),
-                    ),
-
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: _descriptionController,
-                      decoration: const InputDecoration(labelText: 'Description (Optional)'),
+                      decoration: const InputDecoration(
+                        labelText: 'Description (Optional)',
+                        border: OutlineInputBorder(),
+                      ),
                       maxLines: 3,
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _paidByController,
+                      decoration: const InputDecoration(
+                        labelText: 'Paid By (Optional)',
+                        hintText: 'e.g. Society Treasurer, Member Name',
+                        border: OutlineInputBorder(),
+                      ),
                     ),
                     const SizedBox(height: 16),
                     Row(
                       children: [
                         Expanded(
                           child: Text(
-                              'Date: ${DateFormat('dd/MM/yyyy').format(_selectedDate)}',
-                               style: Theme.of(context).textTheme.titleMedium,
-                              ),
+                            'Date: ${DateFormat.yMMMd().format(_selectedDate)}',
+                            style: const TextStyle(fontSize: 16),
+                          ),
                         ),
-                        IconButton(
-                          icon: const Icon(Icons.calendar_month),
+                        OutlinedButton(
                           onPressed: _presentDatePicker,
+                          child: const Text('Choose Date'),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 20),
-                    
-                    const Text(
-                      'Receipt (Optional)',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
+                    const SizedBox(height: 16),
+                    SwitchListTile(
+                      title: const Text('Reimbursement Pending'),
+                      subtitle: const Text('Check this if this was paid out-of-pocket by a member'),
+                      value: _isReimbursement,
+                      onChanged: (val) {
+                        setState(() {
+                          _isReimbursement = val;
+                        });
+                      },
                     ),
-                    const SizedBox(height: 8),
-
-                    // --- IMAGE PREVIEW WIDGET ---
+                    const SizedBox(height: 24),
                     _buildImagePreview(),
-                    const SizedBox(height: 8),
-
-                    // --- BUTTON ROW ---
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            icon: const Icon(Icons.photo_library),
-                            label: const Text('Change'),
-                            onPressed: _showImageSourceDialog,
-                          ),
-                        ),
-                        if (_newImage != null || (_existingImageUrl != null && !_isDeletingImage)) ...[
-                           const SizedBox(width: 8),
-                           Expanded(
-                            child: OutlinedButton.icon(
-                              icon: const Icon(Icons.delete_outline),
-                              label: const Text('Remove'),
-                              onPressed: _removeImage,
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: Colors.red,
-                              ),
-                            ),
-                          ),
-                        ]
-                      ],
+                    const SizedBox(height: 16),
+                    ElevatedButton.icon(
+                      onPressed: _showImageSourceDialog,
+                      icon: const Icon(Icons.add_a_photo),
+                      label: const Text('Change Receipt Image'),
                     ),
-
-                    const SizedBox(height: 32),
+                    const SizedBox(height: 24),
                     ElevatedButton(
-                      onPressed: _updateBill,
+                      onPressed: _saveBill,
                       style: ElevatedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 16),
-                        textStyle: const TextStyle(
-                           fontSize: 18, fontWeight: FontWeight.bold),
                       ),
-                      child: const Text('Update Bill'),
+                      child: const Text('Save Changes'),
                     ),
                   ],
                 ),

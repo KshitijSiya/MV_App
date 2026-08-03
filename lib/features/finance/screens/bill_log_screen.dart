@@ -8,11 +8,13 @@ import 'package:mv_app/features/finance/services/finance_service.dart';
 /// Screen to display audit log/history for a bill
 /// Shows who created, edited, deleted the bill and when
 class BillLogScreen extends StatelessWidget {
+  final String festivalId;
   final String billId;
   final String billTitle;
 
   const BillLogScreen({
     super.key,
+    required this.festivalId,
     required this.billId,
     required this.billTitle,
   });
@@ -41,7 +43,7 @@ class BillLogScreen extends StatelessWidget {
         centerTitle: true,
       ),
       body: StreamBuilder<List<BillLogModel>>(
-        stream: FinanceService().getBillLogsStream(billId: billId),
+        stream: FinanceService().getFestivalBillLogsStream(festivalId: festivalId, billId: billId),
         builder: (context, snapshot) {
           // Loading state
           if (snapshot.connectionState == ConnectionState.waiting) {

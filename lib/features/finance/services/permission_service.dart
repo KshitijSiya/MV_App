@@ -1,7 +1,7 @@
 // lib/features/finance/services/permission_service.dart
 
-import 'package:mv_app/features/finance/models/bill_model.dart';
-import 'package:mv_app/features/finance/models/fund_model.dart';
+import 'package:mv_app/features/finance/models/festival_bill_model.dart';
+import 'package:mv_app/features/finance/models/festival_fund_model.dart';
 
 /// Centralized permission/RBAC logic for Finance module
 /// Checks if user can perform actions based on role, ownership, and time window
@@ -16,7 +16,7 @@ class PermissionService {
   /// - Viewer: Can NEVER edit
   /// - Others: Cannot edit
   static bool canEditBill({
-    required BillModel bill,
+    required FestivalBillModel bill,
     required String currentUserUid,
     required String currentUserRole,
   }) {
@@ -47,7 +47,7 @@ class PermissionService {
   /// - Viewer: Can NEVER delete
   /// - Others: Cannot delete
   static bool canDeleteBill({
-    required BillModel bill,
+    required FestivalBillModel bill,
     required String currentUserUid,
     required String currentUserRole,
   }) {
@@ -74,7 +74,7 @@ class PermissionService {
   /// Check if user can edit a fund (not currently used - funds are delete-only)
   /// Rules: Same as bill
   static bool canEditFund({
-    required FundModel fund,
+    required FestivalFundModel fund,
     required String currentUserUid,
     required String currentUserRole,
   }) {
@@ -97,7 +97,7 @@ class PermissionService {
   /// Check if user can delete a fund
   /// Rules: Same as bill
   static bool canDeleteFund({
-    required FundModel fund,
+    required FestivalFundModel fund,
     required String currentUserUid,
     required String currentUserRole,
   }) {

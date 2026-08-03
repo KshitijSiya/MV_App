@@ -8,17 +8,17 @@ import 'package:firebase_auth/firebase_auth.dart';
 // REMOVED: import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
-import 'package:mv_app/features/finance/models/bill_model.dart';
-import 'package:mv_app/features/finance/models/bill_category_model.dart';
+import 'package:mv_app/features/finance/models/festival_bill_model.dart';
+import 'package:mv_app/features/finance/models/festival_model.dart';
 import 'package:mv_app/features/finance/services/storage_service.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
 import 'package:mv_app/features/auth/services/user_service.dart';
 import 'package:mv_app/features/finance/utils/amount_input_formatter.dart';
 
 class AddBillScreen extends StatefulWidget {
-  final BillCategory category;
+  final FestivalModel festival;
 
-  const AddBillScreen({super.key, required this.category});
+  const AddBillScreen({super.key, required this.festival});
 
   @override
   State<AddBillScreen> createState() => _AddBillScreenState();
@@ -128,8 +128,8 @@ class _AddBillScreenState extends State<AddBillScreen> {
       return;
     }
 
-    final int currentYear = widget.category.year;
-    final String currentCategoryId = widget.category.id;
+    final int currentYear = widget.festival.year;
+    final String currentFestivalId = widget.festival.id;
     final currentUser = FirebaseAuth.instance.currentUser;
 
     if (currentUser == null) {
@@ -156,8 +156,9 @@ class _AddBillScreenState extends State<AddBillScreen> {
       }
 
       // 4. Create Bill Model (Firestore will generate ID)
-      final newBill = BillModel(
+      final newBill = FestivalBillModel(
         id: '',
+        festivalId: currentFestivalId,
         title: _titleController.text,
         totalAmount: int.parse(_amountController.text),
         description: _descriptionController.text,
@@ -177,9 +178,8 @@ class _AddBillScreenState extends State<AddBillScreen> {
       // 5. Save using FinanceService (handles ID sync + audit log)
       final userService = UserService();
       final username = await userService.getUsernameByUid(currentUser.uid) ?? 'Unknown';
-      await FinanceService().addBill(
-        year: currentYear,
-        categoryId: currentCategoryId,
+      await FinanceService().addFestivalBill(
+        festivalId: currentFestivalId,
         bill: newBill,
         username: username,
       );

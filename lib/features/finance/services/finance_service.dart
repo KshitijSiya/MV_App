@@ -6,6 +6,7 @@ import 'package:mv_app/features/finance/models/fund_model.dart';
 import 'package:mv_app/features/finance/models/bill_log_model.dart';
 import 'package:mv_app/features/finance/models/festival_model.dart';
 import 'package:mv_app/features/finance/models/festival_fund_model.dart';
+import 'package:mv_app/features/finance/models/festival_bill_model.dart';
 
 class FinanceService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
@@ -47,6 +48,35 @@ class FinanceService {
       createdAt: DateTime.now(),
     );
     await docRef.set(festival.toMap());
+  }
+  Future<void> updateFestival({
+    required String festivalId,
+    required String newName,
+  }) async {
+    await _firestore
+        .collection('festivals')
+        .doc(festivalId)
+        .update({'name': newName});
+  }
+
+  Future<void> deleteFestival({
+    required String festivalId,
+  }) async {
+    final festRef = _firestore.collection('festivals').doc(festivalId);
+    final billsSnapshot = await festRef.collection('bills').where('isDeleted', isEqualTo: false).get();
+    final fundsSnapshot = await festRef.collection('funds').where('isDeleted', isEqualTo: false).get();
+
+    WriteBatch batch = _firestore.batch();
+    batch.update(festRef, {'isDeleted': true});
+
+    for (var doc in billsSnapshot.docs) {
+      batch.update(doc.reference, {'isDeleted': true});
+    }
+    for (var doc in fundsSnapshot.docs) {
+      batch.update(doc.reference, {'isDeleted': true});
+    }
+
+    await batch.commit();
   }
   // --- End of Festival Methods ---
 
@@ -442,6 +472,303 @@ class FinanceService {
       // Sort by timestamp (oldest first)
       logs.sort((a, b) => a.timestamp.compareTo(b.timestamp));
       return logs;
+    });
+  }
+
+  // --- New Festival Hub Methods (v3.0 Nested Tree Architecture) ---
+
+  Stream<FestivalModel> getFestivalStream(String festivalId) {
+    return _firestore
+        .collection('festivals')
+        .doc(festivalId)
+        .snapshots()
+        .map((doc) => FestivalModel.fromFirestore(doc));
+  }
+
+  Stream<List<FestivalModel>> getSameNamedFestivalsStream(String name) {
+    final lowerName = name.toLowerCase();
+    return _firestore
+        .collection('festivals')
+        .where('isDeleted', isEqualTo: false)
+        .snapshots()
+        .map((snapshot) {
+      return snapshot.docs
+          .map((doc) => FestivalModel.fromFirestore(doc))
+          .where((f) => f.name.toLowerCase() == lowerName)
+          .toList();
+    });
+  }
+
+  Stream<List<FestivalBillModel>> getFestivalBillsStream(String festivalId) {
+    return _firestore
+        .collection('festivals')
+        .doc(festivalId)
+        .collection('bills')
+        .where('isDeleted', isEqualTo: false)
+        .snapshots()
+        .map((snapshot) {
+      final bills = snapshot.docs.map((doc) => FestivalBillModel.fromFirestore(doc)).toList();
+      bills.sort((a, b) => b.receiptDate.compareTo(a.receiptDate)); // Newest first
+      return bills;
+    });
+  }
+
+  Stream<List<FestivalFundModel>> getFestivalFundsStream(String festivalId) {
+    return _firestore
+        .collection('festivals')
+        .doc(festivalId)
+        .collection('funds')
+        .where('isDeleted', isEqualTo: false)
+        .snapshots()
+        .map((snapshot) {
+      final funds = snapshot.docs.map((doc) => FestivalFundModel.fromFirestore(doc)).toList();
+      funds.sort((a, b) => b.dateReceived.compareTo(a.dateReceived)); // Newest first
+      return funds;
+    });
+  }
+
+  Future<String> addFestivalBill({
+    required String festivalId,
+    required FestivalBillModel bill,
+    required String username,
+  }) async {
+    final docRef = _firestore
+        .collection('festivals')
+        .doc(festivalId)
+        .collection('bills')
+        .doc();
+
+    final now = DateTime.now();
+    final billWithId = FestivalBillModel(
+      id: docRef.id,
+      festivalId: festivalId,
+      title: bill.title,
+      totalAmount: bill.totalAmount,
+      receiptDate: bill.receiptDate,
+      description: bill.description,
+      createdBy: bill.createdBy,
+      receiptUrl: bill.receiptUrl,
+      storagePath: bill.storagePath,
+      imageUrl: bill.imageUrl,
+      isDeleted: false,
+      year: bill.year,
+      createdAt: now,
+      updatedAt: now,
+      lastEditedBy: null,
+      paidBy: bill.paidBy,
+      isReimbursement: bill.isReimbursement,
+    );
+
+    await docRef.set(billWithId.toMap());
+
+    // Create Audit Log nested under this specific bill: festivals/{id}/bills/{billId}/logs/{logId}
+    await docRef.collection('logs').add({
+      'action': 'created',
+      'changedBy': bill.createdBy,
+      'changedByUsername': username,
+      'timestamp': Timestamp.fromDate(now),
+    });
+
+    return docRef.id;
+  }
+
+  Future<void> updateFestivalBill({
+    required String festivalId,
+    required FestivalBillModel bill,
+    required String editedBy,
+    required String editedByUsername,
+  }) async {
+    final docRef = _firestore
+        .collection('festivals')
+        .doc(festivalId)
+        .collection('bills')
+        .doc(bill.id);
+
+    final now = DateTime.now();
+    final updatedBill = FestivalBillModel(
+      id: bill.id,
+      festivalId: festivalId,
+      title: bill.title,
+      totalAmount: bill.totalAmount,
+      receiptDate: bill.receiptDate,
+      description: bill.description,
+      createdBy: bill.createdBy,
+      receiptUrl: bill.receiptUrl,
+      storagePath: bill.storagePath,
+      imageUrl: bill.imageUrl,
+      isDeleted: bill.isDeleted,
+      year: bill.year,
+      createdAt: bill.createdAt,
+      updatedAt: now,
+      lastEditedBy: editedBy,
+      paidBy: bill.paidBy,
+      isReimbursement: bill.isReimbursement,
+    );
+
+    await docRef.update(updatedBill.toMap());
+
+    // Create Audit Log nested under this specific bill
+    await docRef.collection('logs').add({
+      'action': 'edited',
+      'changedBy': editedBy,
+      'changedByUsername': editedByUsername,
+      'timestamp': Timestamp.fromDate(now),
+    });
+  }
+
+  Future<void> deleteFestivalBill({
+    required String festivalId,
+    required String billId,
+    required String deletedBy,
+    required String deletedByUsername,
+  }) async {
+    final docRef = _firestore
+        .collection('festivals')
+        .doc(festivalId)
+        .collection('bills')
+        .doc(billId);
+
+    await docRef.update({'isDeleted': true});
+
+    // Create Audit Log nested under this specific bill
+    await docRef.collection('logs').add({
+      'action': 'deleted',
+      'changedBy': deletedBy,
+      'changedByUsername': deletedByUsername,
+      'timestamp': Timestamp.fromDate(DateTime.now()),
+    });
+  }
+
+  Stream<List<BillLogModel>> getFestivalBillLogsStream({
+    required String festivalId,
+    required String billId,
+  }) {
+    return _firestore
+        .collection('festivals')
+        .doc(festivalId)
+        .collection('bills')
+        .doc(billId)
+        .collection('logs')
+        .snapshots()
+        .map((snapshot) {
+      final logs = snapshot.docs.map((doc) {
+        final data = doc.data();
+        return BillLogModel(
+          id: doc.id,
+          billId: billId,
+          categoryId: festivalId,
+          action: data['action'] ?? '',
+          changedBy: data['changedBy'] ?? '',
+          changedByUsername: data['changedByUsername'] ?? '',
+          timestamp: data['timestamp'] != null
+              ? (data['timestamp'] as Timestamp).toDate()
+              : DateTime.now(),
+        );
+      }).toList();
+      logs.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+      return logs;
+    });
+  }
+
+  Future<String> addFestivalFund({
+    required String festivalId,
+    required FestivalFundModel fund,
+    required String username,
+  }) async {
+    final docRef = _firestore
+        .collection('festivals')
+        .doc(festivalId)
+        .collection('funds')
+        .doc();
+
+    final now = DateTime.now();
+    final fundWithId = FestivalFundModel(
+      id: docRef.id,
+      festivalId: festivalId,
+      amount: fund.amount,
+      dateReceived: fund.dateReceived,
+      year: fund.year,
+      createdBy: fund.createdBy,
+      isDeleted: false,
+      createdAt: now,
+      updatedAt: now,
+      lastEditedBy: null,
+      receivedFrom: fund.receivedFrom,
+      handledBy: fund.handledBy,
+    );
+
+    await docRef.set(fundWithId.toMap());
+
+    // Create Audit Log nested under this specific fund: festivals/{id}/funds/{fundId}/logs/{logId}
+    await docRef.collection('logs').add({
+      'action': 'created',
+      'changedBy': fund.createdBy,
+      'changedByUsername': username,
+      'timestamp': Timestamp.fromDate(now),
+    });
+
+    return docRef.id;
+  }
+
+  Future<void> updateFestivalFund({
+    required String festivalId,
+    required FestivalFundModel fund,
+    required String editedBy,
+    required String editedByUsername,
+  }) async {
+    final docRef = _firestore
+        .collection('festivals')
+        .doc(festivalId)
+        .collection('funds')
+        .doc(fund.id);
+
+    final now = DateTime.now();
+    final updatedFund = FestivalFundModel(
+      id: fund.id,
+      festivalId: festivalId,
+      amount: fund.amount,
+      dateReceived: fund.dateReceived,
+      year: fund.year,
+      createdBy: fund.createdBy,
+      isDeleted: fund.isDeleted,
+      createdAt: fund.createdAt,
+      updatedAt: now,
+      lastEditedBy: editedBy,
+      receivedFrom: fund.receivedFrom,
+      handledBy: fund.handledBy,
+    );
+
+    await docRef.update(updatedFund.toMap());
+
+    // Create Audit Log nested under this specific fund
+    await docRef.collection('logs').add({
+      'action': 'edited',
+      'changedBy': editedBy,
+      'changedByUsername': editedByUsername,
+      'timestamp': Timestamp.fromDate(now),
+    });
+  }
+
+  Future<void> deleteFestivalFund({
+    required String festivalId,
+    required String fundId,
+    required String deletedBy,
+    required String deletedByUsername,
+  }) async {
+    final docRef = _firestore
+        .collection('festivals')
+        .doc(festivalId)
+        .collection('funds')
+        .doc(fundId);
+
+    await docRef.update({'isDeleted': true});
+
+    // Create Audit Log nested under this specific fund
+    await docRef.collection('logs').add({
+      'action': 'deleted',
+      'changedBy': deletedBy,
+      'changedByUsername': deletedByUsername,
+      'timestamp': Timestamp.fromDate(DateTime.now()),
     });
   }
 }

@@ -7,6 +7,7 @@ import 'package:mv_app/features/finance/services/finance_service.dart';
 import 'package:mv_app/features/auth/services/auth_service.dart';
 import 'package:mv_app/features/auth/models/user_model.dart';
 import 'package:mv_app/features/more/screens/profile_screen.dart';
+import 'package:mv_app/features/finance/screens/festival_hub_screen.dart';
 import 'package:mv_app/core/utils/loading_messages.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -497,9 +498,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       child: InkWell(
                         borderRadius: BorderRadius.circular(12),
                         onTap: () {
-                          // Navigate to Festival Hub (Phase 4)
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Opening ${festival.name} Hub... (Coming in Phase 4)')),
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => FestivalHubScreen(
+                                festivalId: festival.id,
+                              ),
+                            ),
                           );
                         },
                         child: Padding(

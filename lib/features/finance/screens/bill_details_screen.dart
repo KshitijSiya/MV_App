@@ -2,7 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:mv_app/features/finance/models/bill_model.dart';
+import 'package:mv_app/features/finance/models/festival_bill_model.dart';
 import 'package:mv_app/features/finance/screens/edit_bill_screen.dart';
 import 'package:mv_app/features/finance/screens/bill_log_screen.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
@@ -13,13 +13,13 @@ import 'package:mv_app/features/auth/services/user_service.dart';
 import 'package:mv_app/features/finance/utils/amount_input_formatter.dart';
 
 class BillDetailsScreen extends StatelessWidget {
-  final BillModel bill;
-  final String categoryId;
+  final FestivalBillModel festivalBill;
+  final bool isReadOnly;
 
   const BillDetailsScreen({
     super.key,
-    required this.bill,
-    required this.categoryId,
+    required this.festivalBill,
+    required this.isReadOnly,
   });
 
   void _onMenuSelected(String value, BuildContext context) {
@@ -28,8 +28,7 @@ class BillDetailsScreen extends StatelessWidget {
         Navigator.of(context).push(
           MaterialPageRoute(
             builder: (context) => EditBillScreen(
-              bill: bill,
-              categoryId: categoryId,
+              festivalBill: festivalBill,
             ),
           ),
         );
@@ -41,8 +40,9 @@ class BillDetailsScreen extends StatelessWidget {
         Navigator.of(context).push(
           MaterialPageRoute(
             builder: (context) => BillLogScreen(
-              billId: bill.id,
-              billTitle: bill.title,
+              festivalId: festivalBill.festivalId,
+              billId: festivalBill.id,
+              billTitle: festivalBill.title,
             ),
           ),
         );
@@ -76,10 +76,9 @@ class BillDetailsScreen extends StatelessWidget {
               try {
                 final username = await userService.getUsernameByUid(currentUser.uid) ?? 'Unknown';
                 
-                // Use the FinanceService to delete
-                await FinanceService().deleteBill(
-                  categoryId: categoryId,
-                  billId: bill.id,
+                await FinanceService().deleteFestivalBill(
+                  festivalId: festivalBill.festivalId,
+                  billId: festivalBill.id,
                   deletedBy: currentUser.uid,
                   deletedByUsername: username,
                 );
@@ -113,9 +112,8 @@ class BillDetailsScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(bill.title),
+        title: Text(festivalBill.title),
         actions: [
-          // 3-dot menu with RBAC
           StreamBuilder<String>(
             stream: authService.getUserRoleStream(),
             builder: (context, snapshot) {
@@ -124,24 +122,22 @@ class BillDetailsScreen extends StatelessWidget {
               }
               
               final role = snapshot.data ?? 'Viewer';
-              final canEdit = PermissionService.canEditBill(
-                bill: bill,
+              final canEdit = !isReadOnly && PermissionService.canEditBill(
+                bill: festivalBill,
                 currentUserUid: currentUser?.uid ?? '',
                 currentUserRole: role,
               );
-              final canDelete = PermissionService.canDeleteBill(
-                bill: bill,
+              final canDelete = !isReadOnly && PermissionService.canDeleteBill(
+                bill: festivalBill,
                 currentUserUid: currentUser?.uid ?? '',
                 currentUserRole: role,
               );
 
-              // Show menu with conditional items (menu always visible for View Log)
               return PopupMenuButton<String>(
                 onSelected: (value) => _onMenuSelected(value, context),
                 itemBuilder: (BuildContext context) {
                   final items = <PopupMenuItem<String>>[];
                   
-                  // Edit (conditional)
                   if (canEdit) {
                     items.add(
                       const PopupMenuItem(
@@ -151,7 +147,6 @@ class BillDetailsScreen extends StatelessWidget {
                     );
                   }
                   
-                  // Delete (conditional)
                   if (canDelete) {
                     items.add(
                       const PopupMenuItem(
@@ -161,7 +156,6 @@ class BillDetailsScreen extends StatelessWidget {
                     );
                   }
                   
-                  // View Log (always show - everyone can audit)
                   items.add(
                     const PopupMenuItem(
                       value: 'log',
@@ -181,31 +175,28 @@ class BillDetailsScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 0. Added by (Accountability)
             FutureBuilder<String>(
-              future: UserService().getUsernameByUid(bill.createdBy),
+              future: UserService().getUsernameByUid(festivalBill.createdBy),
               builder: (context, snapshot) {
                 final username = snapshot.data ?? 'Unknown';
                 return ListTile(
                   leading: const Icon(Icons.person, color: Colors.purple),
                   title: Text('Added by: $username'),
                   subtitle: Text(
-                    DateFormat('MMM d, yyyy h:mm a').format(bill.createdAt),
+                    DateFormat('MMM d, yyyy h:mm a').format(festivalBill.createdAt),
                   ),
                 );
               },
             ),
-            // 1. Date
             ListTile(
               leading: const Icon(Icons.calendar_today, color: Colors.blue),
-              title: Text(DateFormat.yMMMd().format(bill.receiptDate)),
+              title: Text(DateFormat.yMMMd().format(festivalBill.receiptDate)),
               subtitle: const Text('Date of Bill'),
             ),
-            // 2. Amount
             ListTile(
               leading: const Icon(Icons.currency_rupee, color: Colors.green),
               title: Text(
-                formatAmountInIndian(bill.totalAmount),
+                formatAmountInIndian(festivalBill.totalAmount),
                 style: const TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.bold,
@@ -214,36 +205,33 @@ class BillDetailsScreen extends StatelessWidget {
               subtitle: const Text('Total Amount'),
             ),
             
-            // 3. Paid By (Corrected: Only one instance)
-            if (bill.paidBy != null && bill.paidBy!.isNotEmpty)
+            if (festivalBill.paidBy != null && festivalBill.paidBy!.isNotEmpty)
               ListTile(
                 leading: const Icon(Icons.person, color: Colors.purple),
-                title: Text(bill.paidBy!),
+                title: Text(festivalBill.paidBy!),
                 subtitle: const Text('Paid By'),
               ),
 
-            // 4. Payment Status (New)
             ListTile(
               leading: Icon(
-                bill.isReimbursement ? Icons.warning : Icons.check_circle,
-                color: bill.isReimbursement ? Colors.red : Colors.green,
+                festivalBill.isReimbursement ? Icons.warning : Icons.check_circle,
+                color: festivalBill.isReimbursement ? Colors.red : Colors.green,
               ),
               title: Text(
-                bill.isReimbursement ? 'Reimbursement Pending' : 'Paid from Fund',
+                festivalBill.isReimbursement ? 'Reimbursement Pending' : 'Paid from Fund',
                 style: TextStyle(
-                  color: bill.isReimbursement ? Colors.red : Colors.green,
+                  color: festivalBill.isReimbursement ? Colors.red : Colors.green,
                   fontWeight: FontWeight.bold,
                 ),
               ),
               subtitle: const Text('Payment Status'),
             ),
 
-            // 5. Description
-            if (bill.description.isNotEmpty)
+            if (festivalBill.description.isNotEmpty)
               ListTile(
                 leading: const Icon(Icons.description, color: Colors.orange),
                 title: const Text('Description'),
-                subtitle: Text(bill.description),
+                subtitle: Text(festivalBill.description),
                 isThreeLine: true,
               ),
             
@@ -257,17 +245,14 @@ class BillDetailsScreen extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             
-            // 6. Image Display
-            _buildReceiptImage(bill),
+            _buildReceiptImage(festivalBill),
           ],
         ),
       ),
     );
   }
 
-  // Helper method to keep build method clean
-  Widget _buildReceiptImage(BillModel bill) {
-    // Check Cloudinary URL first, then fallback to Firebase URL (legacy)
+  Widget _buildReceiptImage(FestivalBillModel bill) {
     final String? rawDisplayUrl = bill.receiptUrl ?? bill.imageUrl;
     final String? displayUrl = rawDisplayUrl == null
         ? null
@@ -319,7 +304,6 @@ class BillDetailsScreen extends StatelessWidget {
       );
     }
     
-    // No image state
     return Container(
       height: 100,
       width: double.infinity,

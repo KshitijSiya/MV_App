@@ -78,14 +78,31 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              title: Text(isRefund ? 'Refund / Settlement' : 'Add Fund Contribution'),
+              title: Text(isRefund ? 'Refund' : 'Add Fund Contribution'),
               content: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    TextField(
+                      controller: amountController,
+                      decoration: InputDecoration(
+                        labelText: isRefund ? 'Refund Amount (₹)' : 'Amount (₹)',
+                        suffixIcon: isRefund && currentCashBalance > 0
+                            ? IconButton(
+                                icon: const Icon(Icons.bolt, color: Colors.amber),
+                                tooltip: 'Autofill remaining balance',
+                                onPressed: () {
+                                  amountController.text = currentCashBalance.toInt().toString();
+                                },
+                              )
+                            : null,
+                      ),
+                      keyboardType: TextInputType.number,
+                      autofocus: true,
+                    ),
+                    const SizedBox(height: 8),
                     SwitchListTile(
-                      title: const Text('Is Refund / Settlement?'),
-                      subtitle: const Text('Reduces total collected funds'),
+                      title: const Text('Is Refund?'),
                       value: isRefund,
                       onChanged: (val) {
                         setDialogState(() {
@@ -93,32 +110,17 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                         });
                       },
                     ),
-                    TextField(
-                      controller: amountController,
-                      decoration: InputDecoration(
-                        labelText: isRefund ? 'Refund Amount (₹)' : 'Amount (₹)',
-                        suffixIcon: isRefund && currentCashBalance > 0
-                            ? TextButton(
-                                onPressed: () {
-                                  amountController.text = currentCashBalance.toInt().toString();
-                                },
-                                child: Text('Autofill (₹${currentCashBalance.toInt()})'),
-                              )
-                            : null,
-                      ),
-                      keyboardType: TextInputType.number,
-                      autofocus: true,
-                    ),
+                    const SizedBox(height: 8),
                     TextField(
                       controller: receivedFromController,
                       decoration: InputDecoration(
                         labelText: isRefund ? 'Refunded To' : 'Received From',
-                        hintText: isRefund ? 'e.g., John Doe, Member' : 'e.g., John Doe',
                       ),
                     ),
+                    const SizedBox(height: 8),
                     TextField(
                       controller: handledByController,
-                      decoration: const InputDecoration(labelText: 'Handled By', hintText: 'e.g., Society Treasurer'),
+                      decoration: const InputDecoration(labelText: 'Handled By'),
                     ),
                   ],
                 ),
@@ -693,7 +695,7 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                           child: ElevatedButton.icon(
                             onPressed: () => _showAddFundDialog(totalFunds - cashSpent),
                             icon: const Icon(Icons.volunteer_activism),
-                            label: const Text('Add Fund'),
+                            label: const Text('Add Fund / Refund'),
                           ),
                         ),
                       ],

@@ -7,6 +7,7 @@ Future<void> saveFile({
   required Uint8List bytes,
   required String fileName,
   required String mimeType,
+  bool openInNewTab = false,
 }) async {
   final tempDir = await getTemporaryDirectory();
   final file = File('${tempDir.path}/$fileName');

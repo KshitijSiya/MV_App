@@ -302,116 +302,179 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Format Selection
-                    const Text('Format', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      width: double.infinity,
-                      child: SegmentedButton<String>(
-                        segments: const [
-                          ButtonSegment<String>(
-                            value: 'pdf',
-                            label: Text('PDF'),
-                            icon: Icon(Icons.picture_as_pdf, size: 16),
-                          ),
-                          ButtonSegment<String>(
-                            value: 'excel',
-                            label: Text('Excel'),
-                            icon: Icon(Icons.table_chart, size: 16),
-                          ),
-                        ],
-                        selected: {selectedFormat},
-                        onSelectionChanged: (val) {
-                          setDialogState(() {
-                            selectedFormat = val.first;
-                          });
-                        },
+                    // Format Selection Card
+                    Card(
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                        side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
                       ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Scope Selection
-                    const Text('Scope', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      width: double.infinity,
-                      child: SegmentedButton<String>(
-                        segments: const [
-                          ButtonSegment<String>(
-                            value: 'yearly',
-                            label: Text('Yearly'),
-                            icon: Icon(Icons.calendar_today, size: 16),
-                          ),
-                          ButtonSegment<String>(
-                            value: 'festival',
-                            label: Text('Festival'),
-                            icon: Icon(Icons.celebration, size: 16),
-                          ),
-                        ],
-                        selected: {selectedScope},
-                        onSelectionChanged: (val) {
-                          setDialogState(() {
-                            selectedScope = val.first;
-                          });
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Festival Dropdown (conditional)
-                    if (selectedScope == 'festival') ...[
-                      const Text('Select Festival', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                      const SizedBox(height: 8),
-                      DropdownButtonFormField<String>(
-                        value: selectedFestivalId,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          border: OutlineInputBorder(),
-                          contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        ),
-                        items: festivals.map((f) {
-                          return DropdownMenuItem<String>(
-                            value: f.id,
-                            child: Text(f.name),
-                          );
-                        }).toList(),
-                        onChanged: (val) {
-                          setDialogState(() {
-                            selectedFestivalId = val;
-                          });
-                        },
-                      ),
-                      const SizedBox(height: 16),
-                    ],
-
-                    // Detail level selection (conditional on PDF)
-                    if (selectedFormat == 'pdf') ...[
-                      const Text('Detail Level', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                      const SizedBox(height: 8),
-                      SizedBox(
-                        width: double.infinity,
-                        child: SegmentedButton<String>(
-                          segments: const [
-                            ButtonSegment<String>(
-                              value: 'summary',
-                              label: Text('Summary'),
-                              icon: Icon(Icons.summarize, size: 16),
+                      color: Theme.of(context).colorScheme.surfaceContainerLow,
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Row(
+                              children: [
+                                Icon(Icons.picture_as_pdf, size: 16),
+                                SizedBox(width: 8),
+                                Text('Export Format', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                              ],
                             ),
-                            ButtonSegment<String>(
-                              value: 'detailed',
-                              label: Text('Detailed'),
-                              icon: Icon(Icons.receipt_long, size: 16),
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              width: double.infinity,
+                              child: SegmentedButton<String>(
+                                segments: const [
+                                  ButtonSegment<String>(
+                                    value: 'pdf',
+                                    label: Text('PDF'),
+                                    icon: Icon(Icons.picture_as_pdf, size: 16),
+                                  ),
+                                  ButtonSegment<String>(
+                                    value: 'excel',
+                                    label: Text('Excel'),
+                                    icon: Icon(Icons.table_chart, size: 16),
+                                  ),
+                                ],
+                                selected: {selectedFormat},
+                                onSelectionChanged: (val) {
+                                  setDialogState(() {
+                                    selectedFormat = val.first;
+                                  });
+                                },
+                              ),
                             ),
                           ],
-                          selected: {selectedDetail},
-                          onSelectionChanged: (val) {
-                            setDialogState(() {
-                              selectedDetail = val.first;
-                            });
-                          },
                         ),
                       ),
-                      const SizedBox(height: 16),
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Scope Selection Card
+                    Card(
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                        side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+                      ),
+                      color: Theme.of(context).colorScheme.surfaceContainerLow,
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Row(
+                              children: [
+                                Icon(Icons.date_range, size: 16),
+                                SizedBox(width: 8),
+                                Text('Report Scope', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              width: double.infinity,
+                              child: SegmentedButton<String>(
+                                segments: const [
+                                  ButtonSegment<String>(
+                                    value: 'yearly',
+                                    label: Text('Yearly'),
+                                    icon: Icon(Icons.calendar_today, size: 16),
+                                  ),
+                                  ButtonSegment<String>(
+                                    value: 'festival',
+                                    label: Text('Festival'),
+                                    icon: Icon(Icons.celebration, size: 16),
+                                  ),
+                                ],
+                                selected: {selectedScope},
+                                onSelectionChanged: (val) {
+                                  setDialogState(() {
+                                    selectedScope = val.first;
+                                  });
+                                },
+                              ),
+                            ),
+                            if (selectedScope == 'festival') ...[
+                              const SizedBox(height: 12),
+                              const Text('Select Festival', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                              const SizedBox(height: 6),
+                              DropdownButtonFormField<String>(
+                                value: selectedFestivalId,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  border: OutlineInputBorder(),
+                                  contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                ),
+                                items: festivals.map((f) {
+                                  return DropdownMenuItem<String>(
+                                    value: f.id,
+                                    child: Text(f.name),
+                                  );
+                                }).toList(),
+                                onChanged: (val) {
+                                  setDialogState(() {
+                                    selectedFestivalId = val;
+                                  });
+                                },
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Detail level Selection Card (conditional on PDF)
+                    if (selectedFormat == 'pdf') ...[
+                      Card(
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                          side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+                        ),
+                        color: Theme.of(context).colorScheme.surfaceContainerLow,
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Row(
+                                children: [
+                                  Icon(Icons.list_alt, size: 16),
+                                  SizedBox(width: 8),
+                                  Text('Detail Level', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              SizedBox(
+                                width: double.infinity,
+                                child: SegmentedButton<String>(
+                                  segments: const [
+                                    ButtonSegment<String>(
+                                      value: 'summary',
+                                      label: Text('Summary'),
+                                      icon: Icon(Icons.summarize, size: 16),
+                                    ),
+                                    ButtonSegment<String>(
+                                      value: 'detailed',
+                                      label: Text('Detailed'),
+                                      icon: Icon(Icons.receipt_long, size: 16),
+                                    ),
+                                  ],
+                                  selected: {selectedDetail},
+                                  onSelectionChanged: (val) {
+                                    setDialogState(() {
+                                      selectedDetail = val.first;
+                                    });
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ],
                   ],
                 ),
@@ -444,7 +507,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
                               if (selectedFormat == 'pdf') {
                                 await ExportService.exportToPdf(
-                                  festivalName: 'Yearly Budget',
+                                  festivals: festivals,
                                   year: _selectedYear,
                                   bills: allBills,
                                   funds: allFunds,
@@ -452,7 +515,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 );
                               } else {
                                 await ExportService.exportToCsv(
-                                  festivalName: 'Yearly Budget',
+                                  festivals: festivals,
                                   year: _selectedYear,
                                   bills: allBills,
                                   funds: allFunds,
@@ -467,7 +530,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
                               if (selectedFormat == 'pdf') {
                                 await ExportService.exportToPdf(
-                                  festivalName: targetFest.name,
+                                  festivals: [targetFest],
                                   year: _selectedYear,
                                   bills: fBills,
                                   funds: fFunds,
@@ -475,7 +538,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 );
                               } else {
                                 await ExportService.exportToCsv(
-                                  festivalName: targetFest.name,
+                                  festivals: [targetFest],
                                   year: _selectedYear,
                                   bills: fBills,
                                   funds: fFunds,

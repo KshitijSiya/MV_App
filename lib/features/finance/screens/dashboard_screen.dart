@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:mv_app/features/finance/models/festival_model.dart';
 import 'package:mv_app/features/finance/models/festival_fund_model.dart';
+import 'package:mv_app/features/finance/models/festival_bill_model.dart';
 import 'package:mv_app/features/finance/models/bill_model.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
+import 'package:mv_app/features/finance/services/export_service.dart';
 import 'package:mv_app/features/auth/services/auth_service.dart';
 import 'package:mv_app/features/auth/models/user_model.dart';
 import 'package:mv_app/features/more/screens/profile_screen.dart';
@@ -271,6 +273,241 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  void _showExportDialog() async {
+    final scaffoldContext = ScaffoldMessenger.of(context);
+    
+    // Fetch active festivals list first
+    final festivals = await _financeService.getFestivalsStream(_selectedYear).first;
+    if (!mounted) return;
+    
+    String selectedFormat = 'pdf'; // 'pdf' or 'excel'
+    String selectedScope = 'yearly'; // 'yearly' or 'festival'
+    String? selectedFestivalId;
+    String selectedDetail = 'summary'; // 'summary' or 'detailed'
+    bool isExporting = false;
+    
+    if (festivals.isNotEmpty) {
+      selectedFestivalId = festivals.first.id;
+    }
+    
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Export Financial Report'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Format Selection
+                    const Text('Format', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment<String>(
+                            value: 'pdf',
+                            label: Text('PDF'),
+                            icon: Icon(Icons.picture_as_pdf, size: 16),
+                          ),
+                          ButtonSegment<String>(
+                            value: 'excel',
+                            label: Text('Excel'),
+                            icon: Icon(Icons.table_chart, size: 16),
+                          ),
+                        ],
+                        selected: {selectedFormat},
+                        onSelectionChanged: (val) {
+                          setDialogState(() {
+                            selectedFormat = val.first;
+                          });
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // Scope Selection
+                    const Text('Scope', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment<String>(
+                            value: 'yearly',
+                            label: Text('Yearly'),
+                            icon: Icon(Icons.calendar_today, size: 16),
+                          ),
+                          ButtonSegment<String>(
+                            value: 'festival',
+                            label: Text('Festival'),
+                            icon: Icon(Icons.celebration, size: 16),
+                          ),
+                        ],
+                        selected: {selectedScope},
+                        onSelectionChanged: (val) {
+                          setDialogState(() {
+                            selectedScope = val.first;
+                          });
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // Festival Dropdown (conditional)
+                    if (selectedScope == 'festival') ...[
+                      const Text('Select Festival', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                      const SizedBox(height: 8),
+                      DropdownButtonFormField<String>(
+                        value: selectedFestivalId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          border: OutlineInputBorder(),
+                          contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        ),
+                        items: festivals.map((f) {
+                          return DropdownMenuItem<String>(
+                            value: f.id,
+                            child: Text(f.name),
+                          );
+                        }).toList(),
+                        onChanged: (val) {
+                          setDialogState(() {
+                            selectedFestivalId = val;
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+
+                    // Detail level selection (conditional on PDF)
+                    if (selectedFormat == 'pdf') ...[
+                      const Text('Detail Level', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: SegmentedButton<String>(
+                          segments: const [
+                            ButtonSegment<String>(
+                              value: 'summary',
+                              label: Text('Summary'),
+                              icon: Icon(Icons.summarize, size: 16),
+                            ),
+                            ButtonSegment<String>(
+                              value: 'detailed',
+                              label: Text('Detailed'),
+                              icon: Icon(Icons.receipt_long, size: 16),
+                            ),
+                          ],
+                          selected: {selectedDetail},
+                          onSelectionChanged: (val) {
+                            setDialogState(() {
+                              selectedDetail = val.first;
+                            });
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isExporting ? null : () => Navigator.of(ctx).pop(),
+                  child: const Text('Cancel'),
+                ),
+                TextButton(
+                  onPressed: (isExporting || (selectedScope == 'festival' && selectedFestivalId == null))
+                      ? null
+                      : () async {
+                          setDialogState(() {
+                            isExporting = true;
+                          });
+
+                          try {
+                            if (selectedScope == 'yearly') {
+                              final List<FestivalBillModel> allBills = [];
+                              final List<FestivalFundModel> allFunds = [];
+                              
+                              final yearlyFunds = await _financeService.getAllFestivalFundsStream(_selectedYear).first;
+                              allFunds.addAll(yearlyFunds);
+                              
+                              for (final f in festivals) {
+                                final fBills = await _financeService.getFestivalBillsStream(f.id).first;
+                                allBills.addAll(fBills);
+                              }
+
+                              if (selectedFormat == 'pdf') {
+                                await ExportService.exportToPdf(
+                                  festivalName: 'Yearly Budget',
+                                  year: _selectedYear,
+                                  bills: allBills,
+                                  funds: allFunds,
+                                  detailed: selectedDetail == 'detailed',
+                                );
+                              } else {
+                                await ExportService.exportToCsv(
+                                  festivalName: 'Yearly Budget',
+                                  year: _selectedYear,
+                                  bills: allBills,
+                                  funds: allFunds,
+                                );
+                              }
+                            } else {
+                              if (selectedFestivalId == null) return;
+                              
+                              final targetFest = festivals.firstWhere((f) => f.id == selectedFestivalId);
+                              final fBills = await _financeService.getFestivalBillsStream(targetFest.id).first;
+                              final fFunds = await _financeService.getFestivalFundsStream(targetFest.id).first;
+
+                              if (selectedFormat == 'pdf') {
+                                await ExportService.exportToPdf(
+                                  festivalName: targetFest.name,
+                                  year: _selectedYear,
+                                  bills: fBills,
+                                  funds: fFunds,
+                                  detailed: selectedDetail == 'detailed',
+                                );
+                              } else {
+                                await ExportService.exportToCsv(
+                                  festivalName: targetFest.name,
+                                  year: _selectedYear,
+                                  bills: fBills,
+                                  funds: fFunds,
+                                );
+                              }
+                            }
+                          } catch (e) {
+                            scaffoldContext.showSnackBar(
+                              SnackBar(content: Text('Failed to export: $e')),
+                            );
+                          } finally {
+                            if (ctx.mounted) {
+                              Navigator.of(ctx).pop();
+                            }
+                          }
+                        },
+                  child: isExporting
+                      ? const SizedBox(
+                          height: 20,
+                          width: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Export'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   Widget _buildGlobalBudgetCard() {
     return StreamBuilder<List<FestivalFundModel>>(
       stream: _financeService.getAllFestivalFundsStream(_selectedYear),
@@ -409,6 +646,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Export Financial Report',
+            icon: const Icon(Icons.ios_share),
+            onPressed: _showExportDialog,
+          ),
           StreamBuilder<UserModel?>(
             stream: _authService.getCurrentUserStream(),
             builder: (context, snapshot) {

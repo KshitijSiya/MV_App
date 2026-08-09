@@ -16,6 +16,7 @@ class ExportService {
   // --- 1. EXCEL / CSV EXPORT ---
   static Future<void> exportToCsv({
     required List<FestivalModel> festivals,
+    required bool isYearly,
     required int year,
     required List<FestivalBillModel> bills,
     required List<FestivalFundModel> funds,
@@ -112,7 +113,6 @@ class ExportService {
 
     // Convert to bytes and save
     final bytes = utf8.encode(csvBuffer.toString());
-    final isYearly = festivals.length > 1;
     final filePrefix = isYearly ? 'yearly_budget' : festivals.first.name.toLowerCase().replaceAll(' ', '_');
     final fileName = '${filePrefix}_${year}_financials.csv';
     
@@ -126,6 +126,7 @@ class ExportService {
   // --- 2. PDF REPORT EXPORT ---
   static Future<void> exportToPdf({
     required List<FestivalModel> festivals,
+    required bool isYearly,
     required int year,
     required List<FestivalBillModel> bills,
     required List<FestivalFundModel> funds,
@@ -143,8 +144,6 @@ class ExportService {
     final pdf = pw.Document();
     final font = pw.Font.helvetica();
     final boldFont = pw.Font.helveticaBold();
-
-    final isYearly = festivals.length > 1;
 
     // A. Page 1: Overall Summary Header (if yearly or has multiple festivals)
     pdf.addPage(
@@ -217,7 +216,7 @@ class ExportService {
                 child: pw.Row(
                   mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                   children: [
-                    pw.Text('• ${fest.name}', style: pw.TextStyle(font: boldFont, fontSize: 10)),
+                    pw.Text('- ${fest.name}', style: pw.TextStyle(font: boldFont, fontSize: 10)),
                     pw.Text('Collections: ${_currencyFormat.format(fTotal)}  |  Spent: ${_currencyFormat.format(fSpent)}', style: pw.TextStyle(font: font, fontSize: 9, color: PdfColors.grey800)),
                   ],
                 ),

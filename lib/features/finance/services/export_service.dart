@@ -146,7 +146,8 @@ class ExportService {
     final boldFont = pw.Font.helveticaBold();
 
     // A. Page 1: Overall Summary Header (if yearly or has multiple festivals)
-    pdf.addPage(
+    if (isYearly) {
+      pdf.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.all(32),
@@ -226,6 +227,7 @@ class ExportService {
         },
       ),
     );
+    }
 
     // B. Loop over each Festival to add its detailed blocks (Summary card, Collections table, Refunds table, Expenses table)
     for (final festival in festivals) {
@@ -348,7 +350,9 @@ class ExportService {
                       data: festBills.map((b) {
                         final dateStr = DateFormat('yyyy-MM-dd').format(b.receiptDate);
                         final statusStr = b.isReimbursement ? 'Dues Pending' : 'Paid';
-                        return [dateStr, b.title, b.paidBy ?? 'Unknown', statusStr, _currencyFormat.format(b.totalAmount)];
+                        final hasImage = (b.receiptUrl != null && b.receiptUrl!.isNotEmpty) || (b.imageUrl != null && b.imageUrl!.isNotEmpty);
+                        final titleStr = hasImage ? b.title : '${b.title} (No Receipt)';
+                        return [dateStr, titleStr, b.paidBy ?? 'Unknown', statusStr, _currencyFormat.format(b.totalAmount)];
                       }).toList(),
                     ),
             ];
@@ -390,15 +394,11 @@ class ExportService {
             ),
           );
 
-          // Render receipt images, 2 per page
-          for (int i = 0; i < festBillsWithImages.length; i += 2) {
+          // Render receipt images, 1 per page to maximize size
+          for (int i = 0; i < festBillsWithImages.length; i++) {
             final bill1 = festBillsWithImages[i];
-            final bill2 = (i + 1 < festBillsWithImages.length) ? festBillsWithImages[i + 1] : null;
 
             final Uint8List? imageBytes1 = await _downloadImageBytes(bill1.receiptUrl ?? bill1.imageUrl ?? '');
-            final Uint8List? imageBytes2 = bill2 != null
-                ? await _downloadImageBytes(bill2.receiptUrl ?? bill2.imageUrl ?? '')
-                : null;
 
             pdf.addPage(
               pw.Page(
@@ -408,7 +408,6 @@ class ExportService {
                   return pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
-                      // Item 1
                       pw.Text(
                         'Receipt: ${bill1.title} (${_currencyFormat.format(bill1.totalAmount)})',
                         style: pw.TextStyle(font: boldFont, fontSize: 12, color: PdfColors.blue900),
@@ -419,57 +418,24 @@ class ExportService {
                         style: pw.TextStyle(font: font, fontSize: 9, color: PdfColors.grey700),
                       ),
                       pw.SizedBox(height: 8),
-                      pw.Container(
-                        height: 280,
-                        width: double.infinity,
-                        decoration: pw.BoxDecoration(
-                          border: pw.Border.all(color: PdfColors.grey300),
-                          borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
-                        ),
-                        child: imageBytes1 != null
-                            ? pw.Image(pw.MemoryImage(imageBytes1), fit: pw.BoxFit.contain)
-                            : pw.Center(
-                                child: pw.Text(
-                                  'Could not download receipt image (CORS or network restriction). Link: ${bill1.receiptUrl ?? bill1.imageUrl}',
-                                  textAlign: pw.TextAlign.center,
-                                  style: pw.TextStyle(font: font, fontSize: 8, color: PdfColors.red800),
-                                ),
-                              ),
-                      ),
-                      pw.SizedBox(height: 20),
-                      pw.Divider(color: PdfColors.grey400),
-                      pw.SizedBox(height: 10),
-
-                      // Item 2 (Optional)
-                      if (bill2 != null) ...[
-                        pw.Text(
-                          'Receipt: ${bill2.title} (${_currencyFormat.format(bill2.totalAmount)})',
-                          style: pw.TextStyle(font: boldFont, fontSize: 12, color: PdfColors.blue900),
-                        ),
-                        pw.SizedBox(height: 4),
-                        pw.Text(
-                          'Date: ${DateFormat.yMMMd().format(bill2.receiptDate)} | Paid By: ${bill2.paidBy ?? 'Unknown'}',
-                          style: pw.TextStyle(font: font, fontSize: 9, color: PdfColors.grey700),
-                        ),
-                        pw.SizedBox(height: 8),
-                        pw.Container(
-                          height: 280,
+                      pw.Expanded(
+                        child: pw.Container(
                           width: double.infinity,
                           decoration: pw.BoxDecoration(
                             border: pw.Border.all(color: PdfColors.grey300),
                             borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
                           ),
-                          child: imageBytes2 != null
-                              ? pw.Image(pw.MemoryImage(imageBytes2), fit: pw.BoxFit.contain)
+                          child: imageBytes1 != null
+                              ? pw.Image(pw.MemoryImage(imageBytes1), fit: pw.BoxFit.contain)
                               : pw.Center(
                                   child: pw.Text(
-                                    'Could not download receipt image (CORS or network restriction). Link: ${bill2.receiptUrl ?? bill2.imageUrl}',
+                                    'Could not download receipt image (CORS or network restriction). Link: ${bill1.receiptUrl ?? bill1.imageUrl}',
                                     textAlign: pw.TextAlign.center,
                                     style: pw.TextStyle(font: font, fontSize: 8, color: PdfColors.red800),
                                   ),
                                 ),
                         ),
-                      ],
+                      ),
                     ],
                   );
                 },
@@ -489,7 +455,6 @@ class ExportService {
       bytes: bytes,
       fileName: fileName,
       mimeType: 'application/pdf',
-      openInNewTab: true, // Trigger opening in new browser tab on Web
     );
   }
 
@@ -546,9 +511,15 @@ class ExportService {
     }
 
     try {
-      final response = await http.get(Uri.parse(finalUrl)).timeout(const Duration(seconds: 8));
+      var response = await http.get(Uri.parse(finalUrl)).timeout(const Duration(seconds: 8));
       if (response.statusCode == 200) {
         return response.bodyBytes;
+      } else if (finalUrl != url) {
+        // Fallback: If transformed url fails (e.g. 400 bad request from Cloudinary preset restrictions), try original url
+        response = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 8));
+        if (response.statusCode == 200) {
+          return response.bodyBytes;
+        }
       }
     } catch (e) {
       // Gracefully catch CORS or network lookup errors so document generation does not fail

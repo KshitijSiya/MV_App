@@ -217,7 +217,6 @@ class _FundManagementScreenState extends State<FundManagementScreen> {
   Future<void> _showDeleteConfirmDialog(FundModel fund) async {
     final authService = AuthService();
     final currentUser = authService.getCurrentUser();
-    final userService = UserService();
     
     if (currentUser == null) return;
 
@@ -256,7 +255,6 @@ class _FundManagementScreenState extends State<FundManagementScreen> {
             child: const Text('Yes, Delete'),
             onPressed: () async {
               try {
-                final username = await userService.getUsernameByUid(currentUser.uid) ?? 'Unknown';
                 await _financeService.deleteFund(fund.id);
 
                 if (!ctx.mounted) return;

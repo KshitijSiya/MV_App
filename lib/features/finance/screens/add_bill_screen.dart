@@ -3,7 +3,6 @@
 
 import 'package:flutter/foundation.dart'; // For kIsWeb & Uint8List
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 // REMOVED: import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
@@ -177,7 +176,7 @@ class _AddBillScreenState extends State<AddBillScreen> {
 
       // 5. Save using FinanceService (handles ID sync + audit log)
       final userService = UserService();
-      final username = await userService.getUsernameByUid(currentUser.uid) ?? 'Unknown';
+      final username = await userService.getUsernameByUid(currentUser.uid);
       await FinanceService().addFestivalBill(
         festivalId: currentFestivalId,
         bill: newBill,

@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:mv_app/features/finance/models/bill_category_model.dart';
 import 'package:mv_app/features/finance/models/bill_model.dart';
+import 'package:mv_app/features/finance/models/festival_bill_model.dart';
+import 'package:mv_app/features/finance/models/festival_model.dart';
 import 'package:mv_app/features/finance/screens/add_bill_screen.dart';
 import 'package:mv_app/features/finance/screens/bill_details_screen.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
@@ -223,8 +225,23 @@ class _BillsListScreenState extends State<BillsListScreen> {
                                 context,
                                 MaterialPageRoute(
                                   builder: (context) => BillDetailsScreen(
-                                    bill: bill,
-                                    categoryId: widget.category.id,
+                                    festivalBill: FestivalBillModel(
+                                      id: bill.id,
+                                      festivalId: widget.category.id,
+                                      title: bill.title,
+                                      totalAmount: bill.totalAmount,
+                                      description: bill.description,
+                                      receiptDate: bill.receiptDate,
+                                      receiptUrl: bill.receiptUrl,
+                                      storagePath: bill.storagePath,
+                                      year: bill.year,
+                                      createdBy: bill.createdBy,
+                                      isDeleted: bill.isDeleted,
+                                      createdAt: DateTime.now(),
+                                      updatedAt: DateTime.now(),
+                                      paidBy: '',
+                                    ),
+                                    isReadOnly: false,
                                   ),
                                 ),
                               );
@@ -254,7 +271,16 @@ class _BillsListScreenState extends State<BillsListScreen> {
                 context,
                 MaterialPageRoute(
                   builder: (context) => AddBillScreen(
-                    category: widget.category,
+                    festival: FestivalModel(
+                      id: widget.category.id,
+                      name: widget.category.name,
+                      year: widget.category.year,
+                      type: 'simple',
+                      startDate: DateTime.now(),
+                      endDate: DateTime.now(),
+                      createdBy: '',
+                      createdAt: DateTime.now(),
+                    ),
                   ),
                 ),
               );

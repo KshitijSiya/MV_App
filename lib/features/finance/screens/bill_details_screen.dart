@@ -74,7 +74,7 @@ class BillDetailsScreen extends StatelessWidget {
             child: const Text('Yes, Delete'),
             onPressed: () async {
               try {
-                final username = await userService.getUsernameByUid(currentUser.uid) ?? 'Unknown';
+                final username = await userService.getUsernameByUid(currentUser.uid);
                 
                 await FinanceService().deleteFestivalBill(
                   festivalId: festivalBill.festivalId,

@@ -244,7 +244,7 @@ class _EditBillScreenState extends State<EditBillScreen> {
         isReimbursement: _isReimbursement,
       );
 
-      final username = await UserService().getUsernameByUid(currentUser.uid) ?? 'Unknown';
+      final username = await UserService().getUsernameByUid(currentUser.uid);
       await FinanceService().updateFestivalBill(
         festivalId: widget.festivalBill.festivalId,
         bill: updatedBill,

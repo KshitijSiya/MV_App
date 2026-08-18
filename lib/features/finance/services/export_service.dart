@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:http/http.dart' as http;
+import 'package:image/image.dart' as img;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:mv_app/features/finance/models/festival_model.dart';
@@ -14,7 +15,7 @@ class ExportService {
   static final _currencyFormat = NumberFormat.currency(locale: 'en_IN', symbol: 'Rs ', decimalDigits: 0);
 
   // --- 1. EXCEL / CSV EXPORT ---
-  static Future<void> exportToCsv({
+  static Future<saver.SaveFileResult> exportToCsv({
     required List<FestivalModel> festivals,
     required bool isYearly,
     required int year,
@@ -116,7 +117,7 @@ class ExportService {
     final filePrefix = isYearly ? 'yearly_budget' : festivals.first.name.toLowerCase().replaceAll(' ', '_');
     final fileName = '${filePrefix}_${year}_financials.csv';
     
-    await saver.saveFile(
+    return await saver.saveFile(
       bytes: Uint8List.fromList(bytes),
       fileName: fileName,
       mimeType: 'text/csv',
@@ -124,7 +125,7 @@ class ExportService {
   }
 
   // --- 2. PDF REPORT EXPORT ---
-  static Future<void> exportToPdf({
+  static Future<saver.SaveFileResult> exportToPdf({
     required List<FestivalModel> festivals,
     required bool isYearly,
     required int year,
@@ -394,48 +395,50 @@ class ExportService {
             ),
           );
 
-          // Render receipt images, 1 per page to maximize size
-          for (int i = 0; i < festBillsWithImages.length; i++) {
+          // Render receipt images, 2 per page in half-page slots with smart auto-rotation
+          for (int i = 0; i < festBillsWithImages.length; i += 2) {
             final bill1 = festBillsWithImages[i];
+            final bill2 = (i + 1 < festBillsWithImages.length) ? festBillsWithImages[i + 1] : null;
 
-            final Uint8List? imageBytes1 = await _downloadImageBytes(bill1.receiptUrl ?? bill1.imageUrl ?? '');
+            final Uint8List? rawBytes1 = await _downloadImageBytes(bill1.receiptUrl ?? bill1.imageUrl ?? '');
+            final Uint8List? imageBytes1 = _processAndAutoRotateImage(rawBytes1);
+
+            Uint8List? imageBytes2;
+            if (bill2 != null) {
+              final Uint8List? rawBytes2 = await _downloadImageBytes(bill2.receiptUrl ?? bill2.imageUrl ?? '');
+              imageBytes2 = _processAndAutoRotateImage(rawBytes2);
+            }
 
             pdf.addPage(
               pw.Page(
                 pageFormat: PdfPageFormat.a4,
-                margin: const pw.EdgeInsets.all(32),
+                margin: const pw.EdgeInsets.all(28),
                 build: (pw.Context context) {
                   return pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
-                      pw.Text(
-                        'Receipt: ${bill1.title} (${_currencyFormat.format(bill1.totalAmount)})',
-                        style: pw.TextStyle(font: boldFont, fontSize: 12, color: PdfColors.blue900),
-                      ),
-                      pw.SizedBox(height: 4),
-                      pw.Text(
-                        'Date: ${DateFormat.yMMMd().format(bill1.receiptDate)} | Paid By: ${bill1.paidBy ?? 'Unknown'}',
-                        style: pw.TextStyle(font: font, fontSize: 9, color: PdfColors.grey700),
-                      ),
-                      pw.SizedBox(height: 8),
                       pw.Expanded(
-                        child: pw.Container(
-                          width: double.infinity,
-                          decoration: pw.BoxDecoration(
-                            border: pw.Border.all(color: PdfColors.grey300),
-                            borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
-                          ),
-                          child: imageBytes1 != null
-                              ? pw.Image(pw.MemoryImage(imageBytes1), fit: pw.BoxFit.contain)
-                              : pw.Center(
-                                  child: pw.Text(
-                                    'Could not download receipt image (CORS or network restriction). Link: ${bill1.receiptUrl ?? bill1.imageUrl}',
-                                    textAlign: pw.TextAlign.center,
-                                    style: pw.TextStyle(font: font, fontSize: 8, color: PdfColors.red800),
-                                  ),
-                                ),
+                        child: _buildReceiptCard(
+                          bill: bill1,
+                          imageBytes: imageBytes1,
+                          font: font,
+                          boldFont: boldFont,
                         ),
                       ),
+                      if (bill2 != null) ...[
+                        pw.SizedBox(height: 12),
+                        pw.Divider(color: PdfColors.grey300, thickness: 0.5),
+                        pw.SizedBox(height: 12),
+                        pw.Expanded(
+                          child: _buildReceiptCard(
+                            bill: bill2,
+                            imageBytes: imageBytes2,
+                            font: font,
+                            boldFont: boldFont,
+                          ),
+                        ),
+                      ] else ...[
+                        pw.Expanded(child: pw.SizedBox.shrink()),
+                      ],
                     ],
                   );
                 },
@@ -451,11 +454,82 @@ class ExportService {
     final filePrefix = isYearly ? 'yearly_budget' : festivals.first.name.toLowerCase().replaceAll(' ', '_');
     final fileName = '${filePrefix}_${year}_${detailed ? 'detailed' : 'summary'}_statement.pdf';
     
-    await saver.saveFile(
+    return await saver.saveFile(
       bytes: bytes,
       fileName: fileName,
       mimeType: 'application/pdf',
     );
+  }
+
+  static pw.Widget _buildReceiptCard({
+    required FestivalBillModel bill,
+    required Uint8List? imageBytes,
+    required pw.Font font,
+    required pw.Font boldFont,
+  }) {
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            pw.Expanded(
+              child: pw.Text(
+                'Receipt: ${bill.title}',
+                style: pw.TextStyle(font: boldFont, fontSize: 11, color: PdfColors.blue900),
+                maxLines: 1,
+              ),
+            ),
+            pw.Text(
+              _currencyFormat.format(bill.totalAmount),
+              style: pw.TextStyle(font: boldFont, fontSize: 11, color: PdfColors.blue900),
+            ),
+          ],
+        ),
+        pw.SizedBox(height: 2),
+        pw.Text(
+          'Date: ${DateFormat.yMMMd().format(bill.receiptDate)} | Paid By: ${bill.paidBy ?? 'Unknown'}',
+          style: pw.TextStyle(font: font, fontSize: 8.5, color: PdfColors.grey700),
+        ),
+        pw.SizedBox(height: 6),
+        pw.Expanded(
+          child: pw.Container(
+            width: double.infinity,
+            decoration: pw.BoxDecoration(
+              border: pw.Border.all(color: PdfColors.grey300),
+              borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
+            ),
+            child: imageBytes != null
+                ? pw.Image(
+                    pw.MemoryImage(imageBytes),
+                    fit: pw.BoxFit.contain,
+                  )
+                : pw.Center(
+                    child: pw.Text(
+                      'Could not download receipt image (CORS or network restriction). Link: ${bill.receiptUrl ?? bill.imageUrl}',
+                      textAlign: pw.TextAlign.center,
+                      style: pw.TextStyle(font: font, fontSize: 8, color: PdfColors.red800),
+                    ),
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  static Uint8List? _processAndAutoRotateImage(Uint8List? rawBytes) {
+    if (rawBytes == null || rawBytes.isEmpty) return null;
+    try {
+      final img.Image? decoded = img.decodeImage(rawBytes);
+      if (decoded != null && decoded.height > decoded.width) {
+        // Auto-rotate 90 degrees clockwise for portrait photos so they span landscape width
+        final img.Image rotated = img.copyRotate(decoded, angle: 90);
+        return Uint8List.fromList(img.encodeJpg(rotated, quality: 85));
+      }
+    } catch (e) {
+      print('Image auto-rotation failed: $e');
+    }
+    return rawBytes;
   }
 
   // --- 3. HELPER METHODS ---

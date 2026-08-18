@@ -6,6 +6,7 @@ import 'package:mv_app/features/finance/models/festival_bill_model.dart';
 import 'package:mv_app/features/finance/models/bill_model.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
 import 'package:mv_app/features/finance/services/export_service.dart';
+import 'package:mv_app/core/utils/file_saver.dart' as saver;
 import 'package:mv_app/features/auth/services/auth_service.dart';
 import 'package:mv_app/features/auth/models/user_model.dart';
 import 'package:mv_app/features/more/screens/profile_screen.dart';
@@ -429,6 +430,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             isExporting = true;
                           });
 
+                          saver.SaveFileResult? exportResult;
+
                           try {
                             if (selectedScope == 'yearly') {
                               final List<FestivalBillModel> allBills = [];
@@ -443,7 +446,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               }
 
                               if (selectedFormat == 'pdf') {
-                                await ExportService.exportToPdf(
+                                exportResult = await ExportService.exportToPdf(
                                   festivals: festivals,
                                   isYearly: true,
                                   year: _selectedYear,
@@ -452,7 +455,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   detailed: selectedDetail == 'detailed',
                                 );
                               } else {
-                                await ExportService.exportToCsv(
+                                exportResult = await ExportService.exportToCsv(
                                   festivals: festivals,
                                   isYearly: true,
                                   year: _selectedYear,
@@ -468,7 +471,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               final fFunds = await _financeService.getFestivalFundsStream(targetFest.id).first;
 
                               if (selectedFormat == 'pdf') {
-                                await ExportService.exportToPdf(
+                                exportResult = await ExportService.exportToPdf(
                                   festivals: [targetFest],
                                   isYearly: false,
                                   year: _selectedYear,
@@ -477,7 +480,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   detailed: selectedDetail == 'detailed',
                                 );
                               } else {
-                                await ExportService.exportToCsv(
+                                exportResult = await ExportService.exportToCsv(
                                   festivals: [targetFest],
                                   isYearly: false,
                                   year: _selectedYear,
@@ -486,14 +489,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 );
                               }
                             }
-                          } catch (e) {
-                            scaffoldContext.showSnackBar(
-                              SnackBar(content: Text('Failed to export: $e')),
-                            );
-                          } finally {
+
                             if (ctx.mounted) {
                               Navigator.of(ctx).pop();
                             }
+
+                            if (exportResult != null) {
+                              _showExportActionSheet(context, exportResult);
+                            }
+                          } catch (e) {
+                            if (ctx.mounted) {
+                              Navigator.of(ctx).pop();
+                            }
+                            scaffoldContext.showSnackBar(
+                              SnackBar(content: Text('Failed to export: $e')),
+                            );
                           }
                         },
                   child: isExporting
@@ -836,6 +846,93 @@ class _DashboardScreenState extends State<DashboardScreen> {
           return const SizedBox.shrink();
         },
       ),
+    );
+  }
+
+  void _showExportActionSheet(BuildContext context, saver.SaveFileResult result) {
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(20.0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey[300],
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Icon(
+                      result.mimeType == 'application/pdf' ? Icons.picture_as_pdf : Icons.table_chart,
+                      color: Theme.of(context).colorScheme.primary,
+                      size: 28,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Report Generated',
+                            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                          ),
+                          Text(
+                            result.fileName,
+                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                  color: Colors.grey[600],
+                                ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                    backgroundColor: Theme.of(context).colorScheme.primary,
+                    foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                  ),
+                  onPressed: () async {
+                    Navigator.of(ctx).pop();
+                    await saver.openExportedFile(result);
+                  },
+                  icon: const Icon(Icons.visibility),
+                  label: const Text('Open Report'),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                  ),
+                  onPressed: () async {
+                    Navigator.of(ctx).pop();
+                    await saver.shareExportedFile(result);
+                  },
+                  icon: const Icon(Icons.share),
+                  label: const Text('Share on WhatsApp / Apps'),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

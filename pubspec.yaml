@@ -26,6 +26,8 @@ dependencies:
   share_plus: ^10.0.0
   path_provider: ^2.1.5
   http: ^1.6.0
+  open_filex: ^4.7.0
+  image: ^4.9.1
 
 dev_dependencies:
   flutter_test:

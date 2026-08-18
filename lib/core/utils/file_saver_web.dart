@@ -1,20 +1,33 @@
 import 'dart:typed_data';
 import 'dart:html' as html;
+import 'save_file_result.dart';
 
-Future<void> saveFile({
+Future<SaveFileResult> saveFile({
   required Uint8List bytes,
   required String fileName,
   required String mimeType,
-  bool openInNewTab = false,
 }) async {
-  final blob = html.Blob([bytes], mimeType);
+  return SaveFileResult(
+    filePath: null,
+    fileName: fileName,
+    mimeType: mimeType,
+    bytes: bytes,
+    isWeb: true,
+  );
+}
+
+Future<void> openExportedFile(SaveFileResult result) async {
+  final blob = html.Blob([result.bytes], result.mimeType);
   final url = html.Url.createObjectUrlFromBlob(blob);
-  if (openInNewTab) {
-    html.window.open(url, '_blank');
-  } else {
-    html.AnchorElement(href: url)
-      ..setAttribute("download", fileName)
-      ..click();
-    html.Url.revokeObjectUrl(url);
-  }
+  html.window.open(url, '_blank');
+  html.Url.revokeObjectUrl(url);
+}
+
+Future<void> shareExportedFile(SaveFileResult result) async {
+  final blob = html.Blob([result.bytes], result.mimeType);
+  final url = html.Url.createObjectUrlFromBlob(blob);
+  html.AnchorElement(href: url)
+    ..setAttribute("download", result.fileName)
+    ..click();
+  html.Url.revokeObjectUrl(url);
 }

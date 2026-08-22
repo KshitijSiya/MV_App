@@ -21,8 +21,8 @@ class FinanceService {
         .snapshots()
         .map((snapshot) {
       final festivals = snapshot.docs.map((doc) => FestivalModel.fromFirestore(doc)).toList();
-      // Sort in memory instead (descending by startDate)
-      festivals.sort((a, b) => b.startDate.compareTo(a.startDate));
+      // Sort in memory by createdAt ascending (creation order)
+      festivals.sort((a, b) => a.createdAt.compareTo(b.createdAt));
       return festivals;
     });
   }

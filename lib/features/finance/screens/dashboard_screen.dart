@@ -76,7 +76,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     controller: nameController,
                     decoration: const InputDecoration(
                       labelText: 'Festival Name',
-                      hintText: 'e.g., Diwali, Holi',
                     ),
                     autofocus: true,
                   ),

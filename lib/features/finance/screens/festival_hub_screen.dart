@@ -31,6 +31,7 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
   FestivalModel? _currentFestival;
   List<FestivalModel> _allFestivalYears = [];
   bool _isLoadingYears = true;
+  int _financeSegmentIndex = 0;
 
   @override
   void initState() {
@@ -48,6 +49,13 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
 
   void _loadFestivalAndYears() async {
     final fest = await _financeService.getFestivalStream(_currentFestivalId).first;
+    final int requiredTabLength = fest.type == 'advanced' ? 3 : 2;
+
+    if (_tabController.length != requiredTabLength) {
+      _tabController.dispose();
+      _tabController = TabController(length: requiredTabLength, vsync: this);
+    }
+
     setState(() {
       _currentFestival = fest;
     });
@@ -661,69 +669,168 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                 ],
                 bottom: TabBar(
                   controller: _tabController,
-                  tabs: const [
-                    Tab(icon: Icon(Icons.receipt), text: 'Expenses'),
-                    Tab(icon: Icon(Icons.volunteer_activism), text: 'Collections'),
+                  tabs: [
+                    const Tab(icon: Icon(Icons.account_balance_wallet), text: 'Finance'),
+                    const Tab(icon: Icon(Icons.note_alt_outlined), text: 'Notes'),
+                    if (festival.type == 'advanced')
+                      const Tab(icon: Icon(Icons.event), text: 'Schedule'),
                   ],
                 ),
               ),
-              body: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+              body: TabBarView(
+                controller: _tabController,
                 children: [
-                  // Health card
-                  _buildBudgetHealthCard(totalFunds, cashSpent, pendingDues),
+                  // Tab 1: Finance Module
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Health card
+                      _buildBudgetHealthCard(totalFunds, cashSpent, pendingDues),
 
-                  // Quick Action buttons (visible because isReadOnly is overridden to false)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: ElevatedButton.icon(
-                            onPressed: () {
-                              Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (context) => AddBillScreen(
-                                      festival: festival,
+                      // Quick Action buttons
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 6.0),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                onPressed: () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (context) => AddBillScreen(
+                                        festival: festival,
+                                      ),
                                     ),
-                                  ),
-                                );
+                                  );
+                                },
+                                icon: const Icon(Icons.receipt),
+                                label: const Text('Add Receipt'),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                onPressed: () => _showAddFundDialog(totalFunds - cashSpent),
+                                icon: const Icon(Icons.volunteer_activism),
+                                label: const Text('Add Fund / Refund'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      // Segmented Pill Control: Expenses vs Collections
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 6.0),
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: SegmentedButton<int>(
+                            segments: [
+                              ButtonSegment<int>(
+                                value: 0,
+                                label: Text('Expenses (${bills.length})'),
+                                icon: const Icon(Icons.receipt_long, size: 16),
+                              ),
+                              ButtonSegment<int>(
+                                value: 1,
+                                label: Text('Collections (${funds.length})'),
+                                icon: const Icon(Icons.volunteer_activism, size: 16),
+                              ),
+                            ],
+                            selected: {_financeSegmentIndex},
+                            onSelectionChanged: (val) {
+                              setState(() {
+                                _financeSegmentIndex = val.first;
+                              });
                             },
-                            icon: const Icon(Icons.receipt),
-                            label: const Text('Add Receipt'),
                           ),
                         ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: ElevatedButton.icon(
-                            onPressed: () => _showAddFundDialog(totalFunds - cashSpent),
-                            icon: const Icon(Icons.volunteer_activism),
-                            label: const Text('Add Fund / Refund'),
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+
+                      const SizedBox(height: 4),
+
+                      // Active list segment
+                      Expanded(
+                        child: _financeSegmentIndex == 0
+                            ? _buildExpensesTab(bills, isReadOnly)
+                            : _buildCollectionsTab(funds, isReadOnly),
+                      ),
+                    ],
                   ),
 
-                  const SizedBox(height: 8),
+                  // Tab 2: Notes & Notice Board
+                  _buildNotesTab(festival),
 
-                  // Main lists
-                  Expanded(
-                    child: TabBarView(
-                      controller: _tabController,
-                      children: [
-                        _buildExpensesTab(bills, isReadOnly),
-                        _buildCollectionsTab(funds, isReadOnly),
-                      ],
-                    ),
-                  ),
+                  // Tab 3: Advanced Schedule (Conditional)
+                  if (festival.type == 'advanced')
+                    _buildScheduleTab(festival),
                 ],
               ),
             );
           },
         );
       },
+    );
+  }
+
+  Widget _buildNotesTab(FestivalModel festival) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24.0),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.assignment_outlined,
+              size: 64,
+              color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.5),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              '${festival.name} Notice & Notes',
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Keep committee announcements, vendor contacts, and task checklists organized here.',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.grey[600]),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildScheduleTab(FestivalModel festival) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24.0),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.event_note,
+              size: 64,
+              color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.5),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              '${festival.name} Daily Schedule',
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Aarti timings, Prasad duty assignments, and Visarjan procession timeline.',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.grey[600]),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -28,6 +28,7 @@ dependencies:
   http: ^1.6.0
   open_filex: ^4.7.0
   image: ^4.9.1
+  url_launcher: ^6.2.5
 
 dev_dependencies:
   flutter_test:

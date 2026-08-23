@@ -11,6 +11,7 @@ import 'package:mv_app/features/auth/models/user_model.dart';
 import 'package:mv_app/features/finance/screens/add_bill_screen.dart';
 import 'package:mv_app/features/finance/screens/bill_details_screen.dart';
 import 'package:mv_app/features/more/screens/profile_screen.dart';
+import 'package:mv_app/features/hub/screens/hub_tab.dart';
 
 class FestivalHubScreen extends StatefulWidget {
   final String festivalId;
@@ -671,7 +672,7 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                   controller: _tabController,
                   tabs: [
                     const Tab(icon: Icon(Icons.account_balance_wallet), text: 'Finance'),
-                    const Tab(icon: Icon(Icons.note_alt_outlined), text: 'Notes'),
+                    const Tab(icon: Icon(Icons.dashboard_outlined), text: 'Hub'),
                     if (festival.type == 'advanced')
                       const Tab(icon: Icon(Icons.event), text: 'Schedule'),
                   ],
@@ -759,8 +760,8 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                     ],
                   ),
 
-                  // Tab 2: Notes & Notice Board
-                  _buildNotesTab(festival),
+                  // Tab 2: Hub (To-Do, Notes, Vendors, Memories)
+                  HubTab(festival: festival),
 
                   // Tab 3: Advanced Schedule (Conditional)
                   if (festival.type == 'advanced')
@@ -774,35 +775,7 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
     );
   }
 
-  Widget _buildNotesTab(FestivalModel festival) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.assignment_outlined,
-              size: 64,
-              color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.5),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              '${festival.name} Notice & Notes',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Keep committee announcements, vendor contacts, and task checklists organized here.',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.grey[600]),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+
 
   Widget _buildScheduleTab(FestivalModel festival) {
     return Center(

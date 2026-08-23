@@ -4,17 +4,23 @@ class TodoItemModel {
   final String id;
   final String text;
   final bool isDone;
+  final String createdBy;
+  final DateTime createdAt;
 
   TodoItemModel({
     required this.id,
     required this.text,
     this.isDone = false,
+    required this.createdBy,
+    required this.createdAt,
   });
 
   Map<String, dynamic> toMap() {
     return {
       'text': text,
       'isDone': isDone,
+      'createdBy': createdBy,
+      'createdAt': Timestamp.fromDate(createdAt),
     };
   }
 
@@ -23,6 +29,10 @@ class TodoItemModel {
       id: id,
       text: data['text'] ?? '',
       isDone: data['isDone'] ?? false,
+      createdBy: data['createdBy'] ?? '',
+      createdAt: data['createdAt'] != null
+          ? (data['createdAt'] as Timestamp).toDate()
+          : DateTime.now(),
     );
   }
 }

@@ -4,8 +4,10 @@ class VendorModel {
   final String id;
   final String name;
   final String phone;
-  final String serviceType; // e.g., 'Pandal', 'Sound/Light', 'Dhol', 'Banjo', 'Caterer', 'Electrician', 'General'
   final String notes;
+  final List<String> festivalIds; // Mapped festivals
+  final String? originFestivalName;
+  final int? originYear;
   final String createdBy;
   final DateTime createdAt;
 
@@ -13,8 +15,10 @@ class VendorModel {
     required this.id,
     required this.name,
     required this.phone,
-    required this.serviceType,
     this.notes = '',
+    required this.festivalIds,
+    this.originFestivalName,
+    this.originYear,
     required this.createdBy,
     required this.createdAt,
   });
@@ -23,8 +27,10 @@ class VendorModel {
     return {
       'name': name,
       'phone': phone,
-      'serviceType': serviceType,
       'notes': notes,
+      'festivalIds': festivalIds,
+      'originFestivalName': originFestivalName,
+      'originYear': originYear,
       'createdBy': createdBy,
       'createdAt': Timestamp.fromDate(createdAt),
     };
@@ -36,8 +42,10 @@ class VendorModel {
       id: doc.id,
       name: data['name'] ?? '',
       phone: data['phone'] ?? '',
-      serviceType: data['serviceType'] ?? 'General',
       notes: data['notes'] ?? '',
+      festivalIds: List<String>.from(data['festivalIds'] ?? []),
+      originFestivalName: data['originFestivalName'],
+      originYear: data['originYear'],
       createdBy: data['createdBy'] ?? '',
       createdAt: data['createdAt'] != null
           ? (data['createdAt'] as Timestamp).toDate()

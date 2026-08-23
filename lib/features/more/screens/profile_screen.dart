@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:mv_app/features/auth/services/auth_service.dart';
 import 'package:mv_app/features/auth/models/user_model.dart';
 import 'package:mv_app/features/more/providers/theme_provider.dart';
+import 'package:mv_app/features/hub/screens/global_vendors_screen.dart';
 import 'package:intl/intl.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -82,7 +83,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
               // Theme Toggle
               _buildThemeSection(),
               const SizedBox(height: 24),
-
+              
+              // Global Vendor Directory
+              _buildVendorDirectorySection(),
+              const SizedBox(height: 24),
+              
               // About Section
               _buildAboutSection(),
               const SizedBox(height: 24),
@@ -204,6 +209,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildVendorDirectorySection() {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.contact_phone, color: Colors.teal),
+        title: const Text('Global Vendor Directory', style: TextStyle(fontWeight: FontWeight.bold)),
+        subtitle: const Text('Manage all your contacts'),
+        trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const GlobalVendorsScreen()),
+          );
+        },
+      ),
     );
   }
 

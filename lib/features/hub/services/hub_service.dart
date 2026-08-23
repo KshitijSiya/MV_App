@@ -7,11 +7,9 @@ import 'package:mv_app/features/hub/models/memory_model.dart';
 class HubService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
-  // ===== VENDORS =====
-  Stream<List<VendorModel>> getVendorsStream(String festivalId) {
+  // ===== VENDORS (GLOBAL DIRECTORY) =====
+  Stream<List<VendorModel>> getGlobalVendorsStream() {
     return _firestore
-        .collection('festivals')
-        .doc(festivalId)
         .collection('vendors')
         .orderBy('createdAt', descending: false)
         .snapshots()
@@ -20,40 +18,36 @@ class HubService {
             .toList());
   }
 
-  Future<void> addVendor({
-    required String festivalId,
-    required VendorModel vendor,
-  }) async {
+  Future<void> addGlobalVendor(VendorModel vendor) async {
     await _firestore
-        .collection('festivals')
-        .doc(festivalId)
         .collection('vendors')
         .add(vendor.toMap());
   }
 
-  Future<void> updateVendor({
-    required String festivalId,
-    required String vendorId,
-    required Map<String, dynamic> data,
-  }) async {
+  Future<void> updateVendor(String vendorId, Map<String, dynamic> data) async {
     await _firestore
-        .collection('festivals')
-        .doc(festivalId)
         .collection('vendors')
         .doc(vendorId)
         .update(data);
   }
 
-  Future<void> deleteVendor({
-    required String festivalId,
-    required String vendorId,
-  }) async {
+  Future<void> deleteVendor(String vendorId) async {
     await _firestore
-        .collection('festivals')
-        .doc(festivalId)
         .collection('vendors')
         .doc(vendorId)
         .delete();
+  }
+
+  Future<void> linkVendorToFestival(String vendorId, String festivalId) async {
+    await _firestore.collection('vendors').doc(vendorId).update({
+      'festivalIds': FieldValue.arrayUnion([festivalId])
+    });
+  }
+
+  Future<void> unlinkVendorFromFestival(String vendorId, String festivalId) async {
+    await _firestore.collection('vendors').doc(vendorId).update({
+      'festivalIds': FieldValue.arrayRemove([festivalId])
+    });
   }
 
   // ===== NOTES =====
@@ -158,7 +152,7 @@ class HubService {
   }
 
   // ===== MEMORIES =====
-  static const int maxMemories = 3;
+  static const int maxMemories = 4; // Updated from 3 to 4
 
   Stream<List<MemoryModel>> getMemoriesStream(String festivalId) {
     return _firestore

@@ -127,7 +127,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  void _showCloneYearDialog() {
+  void _showCloneYearDialog(List<FestivalModel> currentFestivals) {
     int sourceYear = _selectedYear - 1;
     if (!_availableYears.contains(sourceYear)) {
       sourceYear = _availableYears.firstWhere((y) => y != _selectedYear, orElse: () => _selectedYear - 1);
@@ -245,6 +245,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           final currentUser = _authService.getCurrentUser();
                           if (currentUser != null) {
                             for (var oldFest in selectedToClone) {
+                              // Skip if festival with the exact same name already exists in current year
+                              if (currentFestivals.any((f) => f.name.toLowerCase() == oldFest.name.toLowerCase())) {
+                                continue;
+                              }
+
                               await _financeService.addFestival(
                                 name: oldFest.name,
                                 year: _selectedYear,
@@ -816,7 +821,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 }
 
                 final festivals = festSnapshot.data ?? [];
-                final showClone = festivals.isEmpty;
+                final showClone = _selectedYear > 2024;
 
                 return Row(
                   mainAxisAlignment: MainAxisAlignment.end,
@@ -825,7 +830,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       FloatingActionButton.small(
                         heroTag: 'clone_btn',
                         tooltip: 'Clone Festivals',
-                        onPressed: _showCloneYearDialog,
+                        onPressed: () => _showCloneYearDialog(festivals),
                         child: const Icon(Icons.copy),
                       ),
                       const SizedBox(width: 16),

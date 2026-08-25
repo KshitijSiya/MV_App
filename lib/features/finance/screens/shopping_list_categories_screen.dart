@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:mv_app/features/finance/models/bill_category_model.dart';
 import 'package:mv_app/features/finance/screens/shopping_list_items_screen.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
@@ -25,6 +26,7 @@ class _ShoppingListCategoriesScreenState
         content: TextField(
           controller: _categoryController,
           decoration: const InputDecoration(hintText: "Category Name"),
+          inputFormatters: [LengthLimitingTextInputFormatter(30)],
         ),
         actions: [
           TextButton(

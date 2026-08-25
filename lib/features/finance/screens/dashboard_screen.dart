@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:mv_app/features/finance/models/festival_model.dart';
 import 'package:mv_app/features/finance/models/festival_fund_model.dart';
@@ -77,6 +78,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     decoration: const InputDecoration(
                       labelText: 'Festival Name',
                     ),
+                    inputFormatters: [LengthLimitingTextInputFormatter(30)],
                     autofocus: true,
                   ),
                   const SizedBox(height: 16),

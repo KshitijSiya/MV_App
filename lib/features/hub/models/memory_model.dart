@@ -5,6 +5,7 @@ class MemoryModel {
   final String imageUrl;
   final String caption;
   final String createdBy;
+  final String creatorName;
   final DateTime createdAt;
 
   MemoryModel({
@@ -12,6 +13,7 @@ class MemoryModel {
     required this.imageUrl,
     this.caption = '',
     required this.createdBy,
+    required this.creatorName,
     required this.createdAt,
   });
 
@@ -20,6 +22,7 @@ class MemoryModel {
       'imageUrl': imageUrl,
       'caption': caption,
       'createdBy': createdBy,
+      'creatorName': creatorName,
       'createdAt': Timestamp.fromDate(createdAt),
     };
   }
@@ -31,6 +34,7 @@ class MemoryModel {
       imageUrl: data['imageUrl'] ?? '',
       caption: data['caption'] ?? '',
       createdBy: data['createdBy'] ?? '',
+      creatorName: data['creatorName'] ?? 'Unknown',
       createdAt: data['createdAt'] != null
           ? (data['createdAt'] as Timestamp).toDate()
           : DateTime.now(),

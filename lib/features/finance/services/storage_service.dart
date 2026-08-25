@@ -49,21 +49,35 @@ class StorageService {
     }
   }
 
+  /// Picks a memory image from the user's gallery (higher quality).
+  Future<XFile?> pickMemoryImage() async {
+    try {
+      final XFile? file = await _imagePicker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 88, // Better quality for memories
+        maxWidth: 1920,   // Full HD width
+        maxHeight: 1920,
+      );
+      return file;
+    } catch (e) {
+      print('Error picking memory image: $e');
+      return null;
+    }
+  }
+
   /// Uploads the receipt to Cloudinary.
   /// [file] is the image file.
   /// [billId] is used for the folder/tag (optional, but good for organization).
   Future<String> uploadReceiptImage(XFile file, String billId) async {
     try {
-      // 1. Prepare the file for upload
-      // CloudinaryFile.fromFile works for Mobile
-      // CloudinaryFile.fromByteData works for Web
-      
-      CloudinaryResponse response;
-
-      // We use bytes to be 100% Web Compatible + Mobile Compatible
       Uint8List bytes = await file.readAsBytes();
 
-      response = await _cloudinary.uploadFile(
+      // Hard 2MB limit safeguard after compression
+      if (bytes.lengthInBytes > 2 * 1024 * 1024) {
+        throw Exception("Image is too large to upload (> 2MB).");
+      }
+
+      CloudinaryResponse response = await _cloudinary.uploadFile(
         CloudinaryFile.fromBytesData(
           bytes,
           identifier: billId, // This acts as the file name
@@ -72,10 +86,35 @@ class StorageService {
         ),
       );
 
-      // 2. Return the Secure URL (https link)
       return response.secureUrl;
     } catch (e) {
       print('Error uploading to Cloudinary: $e');
+      rethrow;
+    }
+  }
+
+  /// Uploads a memory image to Cloudinary (in a separate folder).
+  Future<String> uploadMemoryImage(XFile file, String memoryId) async {
+    try {
+      Uint8List bytes = await file.readAsBytes();
+
+      // Hard 2MB limit safeguard after compression
+      if (bytes.lengthInBytes > 2 * 1024 * 1024) {
+        throw Exception("Image is too large to upload (> 2MB).");
+      }
+
+      CloudinaryResponse response = await _cloudinary.uploadFile(
+        CloudinaryFile.fromBytesData(
+          bytes,
+          identifier: memoryId,
+          folder: 'memories', // Separate folder for memories
+          resourceType: CloudinaryResourceType.Image,
+        ),
+      );
+
+      return response.secureUrl;
+    } catch (e) {
+      print('Error uploading memory to Cloudinary: $e');
       rethrow;
     }
   }

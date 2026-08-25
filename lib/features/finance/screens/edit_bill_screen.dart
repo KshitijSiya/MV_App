@@ -2,6 +2,7 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:mv_app/features/finance/models/festival_bill_model.dart';
@@ -365,6 +366,7 @@ class _EditBillScreenState extends State<EditBillScreen> {
                         labelText: 'Title',
                         border: OutlineInputBorder(),
                       ),
+                      inputFormatters: [LengthLimitingTextInputFormatter(30)],
                       validator: (value) {
                         if (value == null || value.trim().isEmpty) {
                           return 'Please enter a title';
@@ -400,6 +402,7 @@ class _EditBillScreenState extends State<EditBillScreen> {
                         border: OutlineInputBorder(),
                       ),
                       maxLines: 3,
+                      inputFormatters: [LengthLimitingTextInputFormatter(150)],
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
@@ -409,6 +412,7 @@ class _EditBillScreenState extends State<EditBillScreen> {
                         hintText: 'e.g. Society Treasurer, Member Name',
                         border: OutlineInputBorder(),
                       ),
+                      inputFormatters: [LengthLimitingTextInputFormatter(30)],
                     ),
                     const SizedBox(height: 16),
                     Row(

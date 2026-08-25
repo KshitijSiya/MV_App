@@ -37,19 +37,6 @@ class HubService {
         .doc(vendorId)
         .delete();
   }
-
-  Future<void> linkVendorToFestival(String vendorId, String festivalId) async {
-    await _firestore.collection('vendors').doc(vendorId).update({
-      'festivalIds': FieldValue.arrayUnion([festivalId])
-    });
-  }
-
-  Future<void> unlinkVendorFromFestival(String vendorId, String festivalId) async {
-    await _firestore.collection('vendors').doc(vendorId).update({
-      'festivalIds': FieldValue.arrayRemove([festivalId])
-    });
-  }
-
   // ===== NOTES =====
   Stream<List<NoteModel>> getNotesStream(String festivalId) {
     return _firestore
@@ -139,6 +126,21 @@ class HubService {
     });
   }
 
+  Future<void> updateTodoGroupTitle({
+    required String festivalId,
+    required String groupId,
+    required String title,
+  }) async {
+    await _firestore
+        .collection('festivals')
+        .doc(festivalId)
+        .collection('todos')
+        .doc(groupId)
+        .update({
+      'title': title,
+    });
+  }
+
   Future<void> deleteTodoGroup({
     required String festivalId,
     required String groupId,
@@ -152,7 +154,7 @@ class HubService {
   }
 
   // ===== MEMORIES =====
-  static const int maxMemories = 4; // Updated from 3 to 4
+  static const int maxMemories = 2; // Updated from 4 to 2
 
   Stream<List<MemoryModel>> getMemoriesStream(String festivalId) {
     return _firestore

@@ -1,16 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:mv_app/features/finance/models/festival_model.dart';
-import 'package:mv_app/features/hub/models/vendor_model.dart';
-import 'package:mv_app/features/hub/models/note_model.dart';
 import 'package:mv_app/features/hub/models/todo_group_model.dart';
+import 'package:mv_app/features/hub/models/note_model.dart';
+import 'package:mv_app/features/hub/models/vendor_model.dart';
 import 'package:mv_app/features/hub/models/memory_model.dart';
 import 'package:mv_app/features/hub/services/hub_service.dart';
 import 'package:mv_app/features/auth/services/auth_service.dart';
 import 'package:mv_app/features/finance/services/storage_service.dart';
-import 'package:mv_app/features/finance/screens/bill_details_screen.dart';
+import 'package:flutter_contacts/flutter_contacts.dart';
+import 'package:flutter_contacts/models/permissions/permission_type.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:mv_app/features/finance/screens/bill_details_screen.dart';
 
 class HubTab extends StatefulWidget {
   final FestivalModel festival;
@@ -21,10 +25,15 @@ class HubTab extends StatefulWidget {
   State<HubTab> createState() => _HubTabState();
 }
 
-class _HubTabState extends State<HubTab> {
+class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
   final HubService _hubService = HubService();
   final AuthService _authService = AuthService();
   int _selectedChipIndex = 0; // Default: To-Do
+  String _vendorSearchQuery = '';
+  bool _isUploadingMemory = false;
 
   static const List<String> _chipLabels = ['To-Do', 'Notes', 'Vendors', 'Memories'];
   static const List<IconData> _chipIcons = [
@@ -36,6 +45,7 @@ class _HubTabState extends State<HubTab> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     return Column(
       children: [
         // Horizontal Scrolling Chip Bar
@@ -169,105 +179,105 @@ class _HubTabState extends State<HubTab> {
   }
 
   Widget _buildTodoGroupCard(TodoGroupModel group) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: ExpansionTile(
-        initiallyExpanded: !group.isAllDone,
-        leading: Checkbox(
-          value: group.isAllDone && group.items.isNotEmpty,
-          tristate: true,
-          onChanged: (val) => _toggleEntireGroup(group),
-        ),
-        title: Text(
-          group.title,
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            decoration: group.isAllDone && group.items.isNotEmpty ? TextDecoration.lineThrough : null,
-            color: group.isAllDone && group.items.isNotEmpty ? Colors.grey : null,
-          ),
-        ),
-        subtitle: Text('${group.completedCount} / ${group.items.length} done'),
-        trailing: StreamBuilder<String>(
-          stream: _authService.getUserRoleStream(),
-          builder: (context, snapshot) {
-            final role = snapshot.data ?? 'Viewer';
-            final user = _authService.getCurrentUser();
-            final canManage = role == 'Admin' || (user?.uid == group.createdBy && DateTime.now().difference(group.createdAt).inHours <= 1);
+    return StreamBuilder<String>(
+      stream: _authService.getUserRoleStream(),
+      builder: (context, snapshot) {
+        final role = snapshot.data ?? 'Viewer';
+        final user = _authService.getCurrentUser();
+        final isCreator = user?.uid == group.createdBy;
+        final isWithin1Hour = DateTime.now().difference(group.createdAt).inHours < 1;
+        final canManage = role == 'Admin' || (isCreator && isWithin1Hour);
+        final canCheck = role != 'Viewer';
 
-            return PopupMenuButton<String>(
-              onSelected: (val) {
-                if (val == 'add_item') {
-                  _showAddTodoItemDialog(group);
-                } else if (val == 'delete' && canManage) {
-                  _showDeleteConfirmation('Delete "${group.title}" group permanently?', () {
-                    _hubService.deleteTodoGroup(festivalId: widget.festival.id, groupId: group.id);
-                  });
-                } else if (val == 'delete' && !canManage) {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Only Admin or Creator within 1 hour can delete')));
-                }
-              },
-              itemBuilder: (context) => [
-                const PopupMenuItem(value: 'add_item', child: Text('Add Items')),
-                if (canManage)
-                  const PopupMenuItem(value: 'delete', child: Text('Delete Group', style: TextStyle(color: Colors.red))),
-              ],
-            );
-          }
-        ),
-        children: group.items.map((item) {
-          return ListTile(
+        return Card(
+          margin: const EdgeInsets.only(bottom: 8),
+          child: ExpansionTile(
+            initiallyExpanded: !group.isAllDone,
             leading: Checkbox(
-              value: item.isDone,
-              onChanged: (val) => _toggleTodoItem(group, item),
+              value: group.isAllDone && group.items.isNotEmpty,
+              tristate: true,
+              onChanged: canCheck ? (val) => _toggleEntireGroup(group, canCheck) : null,
             ),
-            title: Text(
-              item.text,
-              style: TextStyle(
-                decoration: item.isDone ? TextDecoration.lineThrough : null,
-                color: item.isDone ? Colors.grey : null,
-              ),
+            title: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    group.title,
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      decoration: group.isAllDone && group.items.isNotEmpty ? TextDecoration.lineThrough : null,
+                      color: group.isAllDone && group.items.isNotEmpty ? Colors.grey : null,
+                    ),
+                  ),
+                ),
+                Text('by ${group.creatorName}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+              ],
             ),
-            trailing: StreamBuilder<String>(
-              stream: _authService.getUserRoleStream(),
-              builder: (context, snapshot) {
-                final role = snapshot.data ?? 'Viewer';
-                final user = _authService.getCurrentUser();
-                final canManage = role == 'Admin' || (user?.uid == item.createdBy && DateTime.now().difference(item.createdAt).inHours <= 1);
-                
-                if (!canManage) return const SizedBox.shrink();
-
-                return PopupMenuButton<String>(
-                  icon: const Icon(Icons.more_vert, size: 20),
-                  onSelected: (val) {
-                    if (val == 'edit') {
-                      _showEditTodoItemDialog(group, item);
-                    } else if (val == 'delete') {
-                      _showDeleteConfirmation('Delete item permanently?', () {
-                        _removeTodoItem(group, item);
-                      });
-                    }
-                  },
-                  itemBuilder: (context) => [
-                    const PopupMenuItem(value: 'edit', child: Text('Edit')),
-                    const PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: Colors.red))),
-                  ],
-                );
-              }
-            ),
-            dense: true,
-          );
-        }).toList(),
-      ),
+            subtitle: Text('${group.completedCount} / ${group.items.length} done'),
+            trailing: canManage
+                ? PopupMenuButton<String>(
+                    onSelected: (val) {
+                      if (val == 'add_item') {
+                        _showAddTodoItemDialog(group);
+                      } else if (val == 'rename') {
+                        _showRenameTodoGroupDialog(group);
+                      } else if (val == 'delete') {
+                        _showDeleteConfirmation('Delete "${group.title}" group permanently?', () {
+                          _hubService.deleteTodoGroup(festivalId: widget.festival.id, groupId: group.id);
+                        });
+                      }
+                    },
+                    itemBuilder: (context) => [
+                      const PopupMenuItem(value: 'add_item', child: Text('Add Items')),
+                      const PopupMenuItem(value: 'rename', child: Text('Rename Group')),
+                      const PopupMenuItem(value: 'delete', child: Text('Delete Group', style: TextStyle(color: Colors.red))),
+                    ],
+                  )
+                : null,
+            children: group.items.map((item) {
+              return ListTile(
+                leading: Checkbox(
+                  value: item.isDone,
+                  onChanged: canCheck ? (val) => _toggleTodoItem(group, item) : null,
+                ),
+                title: Text(
+                  item.text,
+                  style: TextStyle(
+                    decoration: item.isDone ? TextDecoration.lineThrough : null,
+                    color: item.isDone ? Colors.grey : null,
+                  ),
+                ),
+                subtitle: item.isDone && item.completedByName.isNotEmpty
+                    ? Text('✓ by ${item.completedByName}', 
+                        style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 11))
+                    : null,
+                dense: true,
+              );
+            }).toList(),
+          ),
+        );
+      },
     );
   }
 
-  void _toggleTodoItem(TodoGroupModel group, TodoItemModel item) {
+  void _toggleTodoItem(TodoGroupModel group, TodoItemModel item) async {
+    final currentUserName = await _authService.getCurrentUserName();
+    final newIsDone = !item.isDone;
     final updatedItems = group.items.map((i) {
       if (i.id == item.id) {
-        return TodoItemModel(id: i.id, text: i.text, isDone: !i.isDone, createdBy: i.createdBy, createdAt: i.createdAt);
+        return TodoItemModel(
+          id: i.id,
+          text: i.text,
+          isDone: newIsDone,
+          createdBy: i.createdBy,
+          creatorName: i.creatorName,
+          completedByName: newIsDone ? currentUserName : '',
+          createdAt: i.createdAt,
+        );
       }
       return i;
     }).toList();
+
     _hubService.updateTodoGroupItems(
       festivalId: widget.festival.id,
       groupId: group.id,
@@ -275,11 +285,22 @@ class _HubTabState extends State<HubTab> {
     );
   }
 
-  void _toggleEntireGroup(TodoGroupModel group) {
-    final allDone = group.isAllDone;
+  void _toggleEntireGroup(TodoGroupModel group, bool canCheck) async {
+    if (!canCheck) return;
+    final currentUserName = await _authService.getCurrentUserName();
+    final newIsDone = !group.isAllDone;
     final updatedItems = group.items.map((i) {
-      return TodoItemModel(id: i.id, text: i.text, isDone: !allDone, createdBy: i.createdBy, createdAt: i.createdAt);
+      return TodoItemModel(
+        id: i.id,
+        text: i.text,
+        isDone: newIsDone,
+        createdBy: i.createdBy,
+        creatorName: i.creatorName,
+        completedByName: newIsDone ? currentUserName : '',
+        createdAt: i.createdAt,
+      );
     }).toList();
+
     _hubService.updateTodoGroupItems(
       festivalId: widget.festival.id,
       groupId: group.id,
@@ -312,9 +333,10 @@ class _HubTabState extends State<HubTab> {
                 controller: titleController,
                 decoration: const InputDecoration(labelText: 'Group Name'),
                 autofocus: true,
+                inputFormatters: [LengthLimitingTextInputFormatter(30)],
                 textCapitalization: TextCapitalization.words,
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               TextField(
                 controller: itemsController,
                 decoration: const InputDecoration(
@@ -331,15 +353,23 @@ class _HubTabState extends State<HubTab> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           TextButton(
-            onPressed: () {
+            onPressed: () async {
               if (titleController.text.trim().isNotEmpty) {
                 final user = _authService.getCurrentUser();
+                final userName = await _authService.getCurrentUserName();
                 
-                final rawItems = itemsController.text.split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+                final rawItems = itemsController.text
+                    .split('\n')
+                    .map((e) => e.trim())
+                    .where((e) => e.isNotEmpty)
+                    .map((e) => e.length > 30 ? e.substring(0, 30) : e)
+                    .toList();
+
                 final newItems = rawItems.map((text) => TodoItemModel(
                   id: DateTime.now().millisecondsSinceEpoch.toString() + '_' + text.hashCode.toString(),
                   text: text,
                   createdBy: user?.uid ?? '',
+                  creatorName: userName,
                   createdAt: DateTime.now(),
                 )).toList();
                 
@@ -350,6 +380,7 @@ class _HubTabState extends State<HubTab> {
                     title: titleController.text.trim(),
                     items: newItems,
                     createdBy: user?.uid ?? '',
+                    creatorName: userName,
                     createdAt: DateTime.now(),
                   ),
                 );
@@ -384,15 +415,22 @@ class _HubTabState extends State<HubTab> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           TextButton(
-            onPressed: () {
+            onPressed: () async {
               if (itemsController.text.trim().isNotEmpty) {
                 final user = _authService.getCurrentUser();
-                final rawItems = itemsController.text.split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+                final userName = await _authService.getCurrentUserName();
+                final rawItems = itemsController.text
+                    .split('\n')
+                    .map((e) => e.trim())
+                    .where((e) => e.isNotEmpty)
+                    .map((e) => e.length > 30 ? e.substring(0, 30) : e)
+                    .toList();
                 
                 final newItems = rawItems.map((text) => TodoItemModel(
                   id: DateTime.now().millisecondsSinceEpoch.toString() + '_' + text.hashCode.toString(),
                   text: text,
                   createdBy: user?.uid ?? '',
+                  creatorName: userName,
                   createdAt: DateTime.now(),
                 )).toList();
 
@@ -413,33 +451,28 @@ class _HubTabState extends State<HubTab> {
     );
   }
 
-  void _showEditTodoItemDialog(TodoGroupModel group, TodoItemModel item) {
-    final textController = TextEditingController(text: item.text);
+  void _showRenameTodoGroupDialog(TodoGroupModel group) {
+    final titleController = TextEditingController(text: group.title);
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Edit Task'),
+        title: const Text('Rename Group'),
         content: TextField(
-          controller: textController,
-          decoration: const InputDecoration(labelText: 'Task'),
+          controller: titleController,
+          decoration: const InputDecoration(labelText: 'Group Name'),
           autofocus: true,
-          textCapitalization: TextCapitalization.sentences,
+          inputFormatters: [LengthLimitingTextInputFormatter(30)],
+          textCapitalization: TextCapitalization.words,
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           TextButton(
             onPressed: () {
-              if (textController.text.trim().isNotEmpty) {
-                final updatedItems = group.items.map((i) {
-                  if (i.id == item.id) {
-                    return TodoItemModel(id: i.id, text: textController.text.trim(), isDone: i.isDone, createdBy: i.createdBy, createdAt: i.createdAt);
-                  }
-                  return i;
-                }).toList();
-                _hubService.updateTodoGroupItems(
+              if (titleController.text.trim().isNotEmpty) {
+                _hubService.updateTodoGroupTitle(
                   festivalId: widget.festival.id,
                   groupId: group.id,
-                  items: updatedItems,
+                  title: titleController.text.trim(),
                 );
                 Navigator.pop(ctx);
               }
@@ -473,25 +506,45 @@ class _HubTabState extends State<HubTab> {
                           margin: const EdgeInsets.only(bottom: 8),
                           child: ListTile(
                             title: Text(note.title, style: const TextStyle(fontWeight: FontWeight.bold)),
-                            subtitle: Text(
-                              note.content,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            trailing: PopupMenuButton<String>(
-                              onSelected: (val) {
-                                if (val == 'edit') {
-                                  _showEditNoteDialog(note);
-                                } else if (val == 'delete') {
-                                  _showDeleteConfirmation('Delete "${note.title}"?', () {
-                                    _hubService.deleteNote(festivalId: widget.festival.id, noteId: note.id);
-                                  });
-                                }
-                              },
-                              itemBuilder: (context) => [
-                                const PopupMenuItem(value: 'edit', child: Text('Edit')),
-                                const PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: Colors.red))),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const SizedBox(height: 2),
+                                Text(
+                                  note.content,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: 4),
+                                Text(DateFormat.yMMMd().format(note.createdAt),
+                                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.grey, fontSize: 11)),
                               ],
+                            ),
+                            trailing: StreamBuilder<String>(
+                              stream: _authService.getUserRoleStream(),
+                              builder: (context, snapshot) {
+                                final role = snapshot.data ?? 'Viewer';
+                                final user = _authService.getCurrentUser();
+                                final canManage = role == 'Admin' || (user?.uid == note.createdBy && DateTime.now().difference(note.createdAt).inHours <= 1);
+                                
+                                if (!canManage) return const SizedBox.shrink();
+
+                                return PopupMenuButton<String>(
+                                  onSelected: (val) {
+                                    if (val == 'edit') {
+                                      _showEditNoteDialog(note);
+                                    } else if (val == 'delete') {
+                                      _showDeleteConfirmation('Delete "${note.title}"?', () {
+                                        _hubService.deleteNote(festivalId: widget.festival.id, noteId: note.id);
+                                      });
+                                    }
+                                  },
+                                  itemBuilder: (context) => [
+                                    const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                                    const PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: Colors.red))),
+                                  ],
+                                );
+                              },
                             ),
                             onTap: () => _showNoteDetailSheet(note),
                           ),
@@ -521,6 +574,7 @@ class _HubTabState extends State<HubTab> {
                 controller: titleController,
                 decoration: const InputDecoration(labelText: 'Title'),
                 autofocus: true,
+                inputFormatters: [LengthLimitingTextInputFormatter(30)],
                 textCapitalization: TextCapitalization.sentences,
               ),
               const SizedBox(height: 8),
@@ -528,6 +582,7 @@ class _HubTabState extends State<HubTab> {
                 controller: contentController,
                 decoration: const InputDecoration(labelText: 'Content'),
                 maxLines: 4,
+                maxLength: 300,
                 textCapitalization: TextCapitalization.sentences,
               ),
             ],
@@ -536,9 +591,10 @@ class _HubTabState extends State<HubTab> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           TextButton(
-            onPressed: () {
+            onPressed: () async {
               if (titleController.text.trim().isNotEmpty) {
                 final user = _authService.getCurrentUser();
+                final userName = await _authService.getCurrentUserName();
                 _hubService.addNote(
                   festivalId: widget.festival.id,
                   note: NoteModel(
@@ -546,6 +602,7 @@ class _HubTabState extends State<HubTab> {
                     title: titleController.text.trim(),
                     content: contentController.text.trim(),
                     createdBy: user?.uid ?? '',
+                    creatorName: userName,
                     createdAt: DateTime.now(),
                     updatedAt: DateTime.now(),
                   ),
@@ -575,6 +632,7 @@ class _HubTabState extends State<HubTab> {
                 controller: titleController,
                 decoration: const InputDecoration(labelText: 'Title'),
                 autofocus: true,
+                inputFormatters: [LengthLimitingTextInputFormatter(30)],
                 textCapitalization: TextCapitalization.sentences,
               ),
               const SizedBox(height: 8),
@@ -582,6 +640,7 @@ class _HubTabState extends State<HubTab> {
                 controller: contentController,
                 decoration: const InputDecoration(labelText: 'Content'),
                 maxLines: 4,
+                maxLength: 300,
                 textCapitalization: TextCapitalization.sentences,
               ),
             ],
@@ -627,7 +686,7 @@ class _HubTabState extends State<HubTab> {
                 Text(note.title,
                   style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
                 const SizedBox(height: 4),
-                Text(DateFormat.yMMMd().format(note.updatedAt),
+                Text('${DateFormat.yMMMd().format(note.createdAt)}  •  by ${note.creatorName}',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.grey)),
                 const SizedBox(height: 16),
                 Text(note.content, style: Theme.of(context).textTheme.bodyLarge),
@@ -643,111 +702,109 @@ class _HubTabState extends State<HubTab> {
   // 📞 VENDOR DIRECTORY (GLOBAL)
   // ==========================================
   Widget _buildVendorsSection() {
-    return StreamBuilder<List<VendorModel>>(
-      stream: _hubService.getGlobalVendorsStream(),
-      builder: (context, snapshot) {
-        final allVendors = snapshot.data ?? [];
-        
-        final currentFestivalId = widget.festival.id;
-        
-        // Tier 1: Primary (Only mapped to this festival)
-        final primaryVendors = allVendors.where((v) => v.festivalIds.length == 1 && v.festivalIds.contains(currentFestivalId)).toList();
-        
-        // Tier 2: Shared (Mapped to this festival AND others)
-        final sharedVendors = allVendors.where((v) => v.festivalIds.length > 1 && v.festivalIds.contains(currentFestivalId)).toList();
-        
-        // Tier 3: Global (Not mapped to this festival)
-        final globalVendors = allVendors.where((v) => !v.festivalIds.contains(currentFestivalId)).toList();
-
-        return Column(
-          children: [
-            Expanded(
-              child: allVendors.isEmpty
-                  ? _buildEmptyState(Icons.phone, 'No vendors yet')
-                  : ListView(
-                      padding: const EdgeInsets.all(12),
-                      children: [
-                        if (primaryVendors.isNotEmpty) ...[
-                          _buildVendorGroupHeader('📌 MAPPED TO ${widget.festival.name.toUpperCase()}'),
-                          ...primaryVendors.map((v) => _buildVendorCard(v, isMapped: true)),
-                          const SizedBox(height: 16),
-                        ],
-                        if (sharedVendors.isNotEmpty) ...[
-                          _buildVendorGroupHeader('🌐 SHARED VENDORS'),
-                          ...sharedVendors.map((v) => _buildVendorCard(v, isMapped: true)),
-                          const SizedBox(height: 16),
-                        ],
-                        if (globalVendors.isNotEmpty) ...[
-                          _buildVendorGroupHeader('───────── GLOBAL BUILDING DIRECTORY ─────────', isCentered: true),
-                          ...globalVendors.map((v) => _buildVendorCard(v, isMapped: false)),
-                        ]
-                      ],
-                    ),
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+          child: TextField(
+            decoration: InputDecoration(
+              hintText: 'Search vendors by name or phone...',
+              prefixIcon: const Icon(Icons.search),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              contentPadding: const EdgeInsets.symmetric(vertical: 0),
             ),
-            _buildAddButton('Add Vendor', () => _showAddVendorDialog()),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _buildVendorGroupHeader(String title, {bool isCentered = false}) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8.0, left: 4.0),
-      child: Text(
-        title,
-        textAlign: isCentered ? TextAlign.center : TextAlign.left,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: Theme.of(context).colorScheme.primary,
-          fontWeight: FontWeight.bold,
-          letterSpacing: 1.2,
+            onChanged: (val) {
+              setState(() {
+                _vendorSearchQuery = val;
+              });
+            },
+          ),
         ),
-      ),
+        Expanded(
+          child: StreamBuilder<List<VendorModel>>(
+            stream: _hubService.getGlobalVendorsStream(),
+            builder: (context, snapshot) {
+              var allVendors = snapshot.data ?? [];
+              
+              if (_vendorSearchQuery.trim().isNotEmpty) {
+                final query = _vendorSearchQuery.toLowerCase();
+                allVendors = allVendors.where((v) {
+                  return v.name.toLowerCase().contains(query) || v.phone.toLowerCase().contains(query) || v.notes.toLowerCase().contains(query);
+                }).toList();
+              }
+
+              if (allVendors.isEmpty) {
+                return _buildEmptyState(Icons.phone, 'No vendors found');
+              }
+
+              return ListView.builder(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                itemCount: allVendors.length,
+                itemBuilder: (context, index) {
+                  return _buildGlobalVendorCard(allVendors[index]);
+                },
+              );
+            },
+          ),
+        ),
+        _buildAddButton('Add Vendor', () => _showAddVendorDialog()),
+      ],
     );
   }
 
-  Widget _buildVendorCard(VendorModel vendor, {required bool isMapped}) {
+  Widget _buildGlobalVendorCard(VendorModel vendor) {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
         leading: CircleAvatar(
-          backgroundColor: isMapped ? Theme.of(context).colorScheme.primaryContainer : Theme.of(context).colorScheme.surfaceContainerHighest,
-          child: Icon(Icons.person,
-            color: isMapped ? Theme.of(context).colorScheme.onPrimaryContainer : Theme.of(context).colorScheme.onSurfaceVariant),
+          backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+          child: Icon(Icons.person, color: Theme.of(context).colorScheme.onPrimaryContainer),
         ),
         title: Text(vendor.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        subtitle: Text('📞 ${vendor.phone}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            if (vendor.notes.isNotEmpty)
-              Text(vendor.notes, style: const TextStyle(fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
+            IconButton(
+              icon: const Icon(Icons.phone, color: Colors.green),
+              tooltip: 'Call',
+              onPressed: () => _launchUrl('tel:${vendor.phone}'),
+            ),
+            IconButton(
+              icon: const Icon(Icons.chat, color: Colors.teal),
+              tooltip: 'WhatsApp',
+              onPressed: () => _launchUrl('https://wa.me/91${vendor.phone}'),
+            ),
+            _buildVendorPopupMenu(vendor),
           ],
         ),
-        trailing: isMapped
-            ? Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.phone, color: Colors.green),
-                    tooltip: 'Call',
-                    onPressed: () => _launchUrl('tel:${vendor.phone}'),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.chat, color: Colors.teal),
-                    tooltip: 'WhatsApp',
-                    onPressed: () => _launchUrl('https://wa.me/91${vendor.phone}'),
-                  ),
-                  _buildVendorPopupMenu(vendor),
-                ],
-              )
-            : TextButton.icon(
-                icon: const Icon(Icons.add, size: 16),
-                label: Text('Link to ${widget.festival.name}'),
-                onPressed: () {
-                  _hubService.linkVendorToFestival(vendor.id, widget.festival.id);
-                },
-              ),
-        isThreeLine: vendor.notes.isNotEmpty,
+        onTap: () => _showVendorDetailDialog(vendor),
+      ),
+    );
+  }
+
+  void _showVendorDetailDialog(VendorModel vendor) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(vendor.name),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Phone: ${vendor.phone}', style: const TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            if (vendor.notes.isNotEmpty) ...[
+              const Text('Notes:', style: TextStyle(fontWeight: FontWeight.bold)),
+              Text(vendor.notes),
+              const SizedBox(height: 8),
+            ],
+            Text('Added by: ${vendor.creatorName}', style: const TextStyle(color: Colors.grey, fontSize: 12)),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+        ],
       ),
     );
   }
@@ -760,14 +817,12 @@ class _HubTabState extends State<HubTab> {
         final user = _authService.getCurrentUser();
         final canDelete = role == 'Admin' || (user?.uid == vendor.createdBy && DateTime.now().difference(vendor.createdAt).inHours <= 1);
 
+        if (!canDelete) return const SizedBox.shrink();
+
         return PopupMenuButton<String>(
           onSelected: (val) {
-            if (val == 'info') {
-              _showVendorAuditLog(vendor);
-            } else if (val == 'unlink') {
-               _hubService.unlinkVendorFromFestival(vendor.id, widget.festival.id);
-            } else if (val == 'delete' && canDelete) {
-              _showDeleteConfirmation('Delete "${vendor.name}" globally from all festivals?', () {
+             if (val == 'delete' && canDelete) {
+              _showDeleteConfirmation('Delete "${vendor.name}"?', () {
                 _hubService.deleteVendor(vendor.id);
               });
             } else if (val == 'delete' && !canDelete) {
@@ -775,48 +830,17 @@ class _HubTabState extends State<HubTab> {
             }
           },
           itemBuilder: (context) => [
-            const PopupMenuItem(value: 'info', child: Text('View Log / Info')),
-            const PopupMenuItem(value: 'unlink', child: Text('Unlink from Festival')),
             if (canDelete)
-              const PopupMenuItem(value: 'delete', child: Text('Delete Globally', style: TextStyle(color: Colors.red))),
+              const PopupMenuItem(value: 'delete', child: Text('Delete Vendor', style: TextStyle(color: Colors.red))),
           ],
         );
       }
     );
   }
 
-  void _showVendorAuditLog(VendorModel vendor) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Vendor Info'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Name: ${vendor.name}'),
-            Text('Phone: ${vendor.phone}'),
-            const SizedBox(height: 12),
-            const Text('Audit Log', style: TextStyle(fontWeight: FontWeight.bold)),
-            Text('Added By: ${vendor.createdBy}'), // We'd ideally resolve this to a name, but uid is fine for now
-            Text('Added On: ${DateFormat.yMMMd().add_jm().format(vendor.createdAt)}'),
-            if (vendor.originFestivalName != null)
-              Text('Originally Created In: ${vendor.originFestivalName} ${vendor.originYear}'),
-            const SizedBox(height: 12),
-            Text('Linked Festivals: ${vendor.festivalIds.length}'),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
-        ],
-      ),
-    );
-  }
-
   void _showAddVendorDialog() {
     final nameController = TextEditingController();
     final phoneController = TextEditingController();
-    final notesController = TextEditingController();
 
     showDialog(
       context: context,
@@ -828,21 +852,61 @@ class _HubTabState extends State<HubTab> {
             children: [
               TextField(
                 controller: nameController,
-                decoration: const InputDecoration(labelText: 'Vendor Name'),
+                decoration: InputDecoration(
+                  labelText: 'Vendor Name',
+                  suffixIcon: IconButton(
+                    icon: const Icon(Icons.contact_phone),
+                    tooltip: 'Import from Contacts',
+                    onPressed: () async {
+                      if (kIsWeb) {
+                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Contact picker not available on Web')));
+                        return;
+                      }
+
+                      final hasPerm = await FlutterContacts.permissions.has(PermissionType.read);
+                      if (!hasPerm) {
+                        final status = await FlutterContacts.permissions.request(PermissionType.read);
+                        if (status.name != 'granted' && status.name != 'limited') {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Contacts permission denied')));
+                          }
+                          return;
+                        }
+                      }
+                      
+                      try {
+                        final contact = await FlutterContacts.native.showPicker(properties: {ContactProperty.phone});
+                        if (contact != null && context.mounted) {
+                          setState(() {
+                            nameController.text = (contact.displayName ?? '').length > 30 ? (contact.displayName ?? '').substring(0, 30) : (contact.displayName ?? '');
+                            if (contact.phones.isNotEmpty) {
+                              String p = contact.phones.first.number.replaceAll(RegExp(r'[^0-9]'), '');
+                              if (p.length > 10) p = p.substring(p.length - 10);
+                              phoneController.text = p;
+                            }
+                          });
+                        }
+                      } catch (e) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to pick contact: $e')));
+                        }
+                      }
+                    },
+                  )
+                ),
                 autofocus: true,
+                inputFormatters: [LengthLimitingTextInputFormatter(30)],
                 textCapitalization: TextCapitalization.words,
               ),
               const SizedBox(height: 8),
               TextField(
                 controller: phoneController,
-                decoration: const InputDecoration(labelText: 'Phone Number'),
+                decoration: const InputDecoration(labelText: 'Phone Number (10 digits)'),
                 keyboardType: TextInputType.phone,
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: notesController,
-                decoration: const InputDecoration(labelText: 'Notes (optional)'),
-                textCapitalization: TextCapitalization.sentences,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(10),
+                ],
               ),
             ],
           ),
@@ -850,23 +914,48 @@ class _HubTabState extends State<HubTab> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           TextButton(
-            onPressed: () {
-              if (nameController.text.trim().isNotEmpty && phoneController.text.trim().isNotEmpty) {
+            onPressed: () async {
+              final name = nameController.text.trim();
+              final phone = phoneController.text.trim();
+              if (name.isEmpty || phone.isEmpty) return;
+
+              Future<void> saveVendor() async {
                 final user = _authService.getCurrentUser();
+                final userName = await _authService.getCurrentUserName();
                 _hubService.addGlobalVendor(
                   VendorModel(
                     id: '',
-                    name: nameController.text.trim(),
-                    phone: phoneController.text.trim(),
-                    notes: notesController.text.trim(),
-                    festivalIds: [widget.festival.id], // Map immediately to current festival
-                    originFestivalName: widget.festival.name,
-                    originYear: widget.festival.year,
+                    name: name,
+                    phone: phone,
+                    notes: '',
                     createdBy: user?.uid ?? '',
+                    creatorName: userName,
                     createdAt: DateTime.now(),
                   ),
                 );
-                Navigator.pop(ctx);
+                if (mounted) Navigator.pop(ctx);
+              }
+
+              if (phone.length < 10) {
+                showDialog(
+                  context: context,
+                  builder: (confirmCtx) => AlertDialog(
+                    title: const Text('Short Phone Number'),
+                    content: const Text('This phone number is less than 10 digits. Are you sure you want to save it?'),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(confirmCtx), child: const Text('Cancel')),
+                      TextButton(
+                        onPressed: () {
+                          Navigator.pop(confirmCtx);
+                          saveVendor();
+                        },
+                        child: const Text('Yes, Save'),
+                      ),
+                    ],
+                  )
+                );
+              } else {
+                saveVendor();
               }
             },
             child: const Text('Add'),
@@ -901,7 +990,9 @@ class _HubTabState extends State<HubTab> {
                   Text('${memories.length} / ${HubService.maxMemories} Photos',
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
                   if (memories.length < HubService.maxMemories)
-                    TextButton.icon(
+                    _isUploadingMemory 
+                    ? const SizedBox(height: 24, width: 24, child: CircularProgressIndicator(strokeWidth: 2))
+                    : TextButton.icon(
                       onPressed: () => _pickAndUploadMemory(),
                       icon: const Icon(Icons.add_a_photo, size: 18),
                       label: const Text('Add Photo'),
@@ -912,95 +1003,89 @@ class _HubTabState extends State<HubTab> {
             Expanded(
               child: memories.isEmpty
                   ? _buildEmptyState(Icons.photo_library_outlined, 'No memories yet')
-                  : GridView.builder(
+                  : ListView.builder(
                       padding: const EdgeInsets.all(12),
-                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2,
-                        crossAxisSpacing: 10,
-                        mainAxisSpacing: 10,
-                        childAspectRatio: 1.0,
-                      ),
                       itemCount: memories.length,
                       itemBuilder: (context, index) {
                         final memory = memories[index];
-                        return GestureDetector(
-                          onTap: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => FullscreenImageScreen(imageUrl: memory.imageUrl),
-                              ),
-                            );
-                          },
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(12),
-                                child: Image.network(
-                                  StorageService.getOptimizedImageUrl(memory.imageUrl, maxWidth: 400),
-                                  fit: BoxFit.cover,
-                                  loadingBuilder: (context, child, loadingProgress) {
-                                    if (loadingProgress == null) return child;
-                                    return const Center(child: CircularProgressIndicator());
-                                  },
-                                  errorBuilder: (_, __, ___) => Container(
-                                    color: Colors.grey[300],
-                                    child: const Icon(Icons.broken_image, size: 40),
-                                  ),
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 12),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => FullscreenImageScreen(imageUrl: memory.imageUrl),
                                 ),
-                              ),
-                              // Caption overlay
-                              if (memory.caption.isNotEmpty)
-                                Positioned(
-                                  bottom: 0,
-                                  left: 0,
-                                  right: 0,
-                                  child: Container(
-                                    decoration: BoxDecoration(
-                                      borderRadius: const BorderRadius.vertical(bottom: Radius.circular(12)),
-                                      gradient: LinearGradient(
-                                        begin: Alignment.bottomCenter,
-                                        end: Alignment.topCenter,
-                                        colors: [Colors.black.withValues(alpha: 0.7), Colors.transparent],
+                              );
+                            },
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Stack(
+                                  children: [
+                                    Image.network(
+                                      StorageService.getOptimizedImageUrl(memory.imageUrl, maxWidth: 1024),
+                                      fit: BoxFit.cover,
+                                      height: 300,
+                                      width: double.infinity,
+                                      loadingBuilder: (context, child, loadingProgress) {
+                                        if (loadingProgress == null) return child;
+                                        return const SizedBox(
+                                          height: 300,
+                                          child: Center(child: CircularProgressIndicator())
+                                        );
+                                      },
+                                      errorBuilder: (_, __, ___) => Container(
+                                        height: 300,
+                                        color: Colors.grey[300],
+                                        child: const Icon(Icons.broken_image, size: 40),
                                       ),
                                     ),
-                                    padding: const EdgeInsets.all(8),
-                                    child: Text(memory.caption,
-                                      style: const TextStyle(color: Colors.white, fontSize: 12),
-                                      maxLines: 1, overflow: TextOverflow.ellipsis),
-                                  ),
-                                ),
-                              // Delete button
-                              Positioned(
-                                top: 4,
-                                right: 4,
-                                child: StreamBuilder<String>(
-                                  stream: _authService.getUserRoleStream(),
-                                  builder: (context, snapshot) {
-                                    final role = snapshot.data ?? 'Viewer';
-                                    final user = _authService.getCurrentUser();
-                                    final canDelete = role == 'Admin' || (user?.uid == memory.createdBy && DateTime.now().difference(memory.createdAt).inHours <= 1);
-                                    
-                                    if (!canDelete) return const SizedBox.shrink();
-
-                                    return GestureDetector(
-                                      onTap: () => _showDeleteConfirmation('Delete this memory photo permanently?', () {
-                                        _hubService.deleteMemory(festivalId: widget.festival.id, memoryId: memory.id);
-                                      }),
-                                      child: Container(
-                                        padding: const EdgeInsets.all(4),
-                                        decoration: BoxDecoration(
-                                          color: Colors.black.withValues(alpha: 0.5),
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: const Icon(Icons.close, color: Colors.white, size: 16),
+                                    // Delete button
+                                    Positioned(
+                                      top: 8,
+                                      right: 8,
+                                      child: StreamBuilder<String>(
+                                        stream: _authService.getUserRoleStream(),
+                                        builder: (context, snapshot) {
+                                          final role = snapshot.data ?? 'Viewer';
+                                          final user = _authService.getCurrentUser();
+                                          final canDelete = role == 'Admin' || (user?.uid == memory.createdBy && DateTime.now().difference(memory.createdAt).inHours <= 1);
+                                          
+                                          if (!canDelete) return const SizedBox.shrink();
+      
+                                          return GestureDetector(
+                                            onTap: () => _showDeleteConfirmation('Delete this memory photo permanently?', () {
+                                              _hubService.deleteMemory(festivalId: widget.festival.id, memoryId: memory.id);
+                                            }),
+                                            child: Container(
+                                              padding: const EdgeInsets.all(6),
+                                              decoration: BoxDecoration(
+                                                color: Colors.black.withOpacity(0.6),
+                                                shape: BoxShape.circle,
+                                              ),
+                                              child: const Icon(Icons.delete, color: Colors.white, size: 20),
+                                            ),
+                                          );
+                                        },
                                       ),
-                                    );
-                                  },
+                                    ),
+                                  ],
                                 ),
-                              ),
-                            ],
+                                if (memory.caption.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+                                    child: Text(memory.caption, style: Theme.of(context).textTheme.bodyLarge),
+                                  ),
+                                Padding(
+                                  padding: EdgeInsets.fromLTRB(12, memory.caption.isNotEmpty ? 0 : 12, 12, 12),
+                                  child: Text('Added by ${memory.creatorName} on ${DateFormat.yMMMd().format(memory.createdAt)}', 
+                                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.grey)),
+                                ),
+                              ],
+                            ),
                           ),
                         );
                       },
@@ -1013,34 +1098,42 @@ class _HubTabState extends State<HubTab> {
   }
 
   Future<void> _pickAndUploadMemory() async {
+    if (_isUploadingMemory) return;
+
     final canAdd = await _hubService.canAddMemory(widget.festival.id);
     if (!canAdd) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Maximum 3 memory photos allowed per festival')),
+          const SnackBar(content: Text('Maximum memory photos allowed per festival reached')),
         );
       }
       return;
     }
 
-    final picker = ImagePicker();
-    final pickedFile = await picker.pickImage(source: ImageSource.gallery, maxWidth: 1200, imageQuality: 70);
+    final pickedFile = await StorageService().pickMemoryImage();
     if (pickedFile == null) return;
 
     // Show caption dialog
     if (!mounted) return;
     final captionController = TextEditingController();
-    final caption = await showDialog<String>(
+    final captionResult = await showDialog<String?>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Add Caption (optional)'),
         content: TextField(
           controller: captionController,
-          decoration: const InputDecoration(hintText: 'Holi 2026 Group Photo'),
+          inputFormatters: [LengthLimitingTextInputFormatter(60)],
           textCapitalization: TextCapitalization.sentences,
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, ''), child: const Text('Skip')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, null), // Cancel aborts upload
+            child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, ''), // Skip uploads without caption
+            child: const Text('Skip'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, captionController.text.trim()),
             child: const Text('Save'),
@@ -1048,21 +1141,26 @@ class _HubTabState extends State<HubTab> {
         ],
       ),
     );
-    if (caption == null) return;
+    if (captionResult == null) return; // User pressed Cancel
+    final caption = captionResult;
 
-    // Upload to Cloudinary
+    setState(() {
+      _isUploadingMemory = true;
+    });
+
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Uploading memory photo...')),
     );
 
     try {
-      final imageUrl = await StorageService().uploadReceiptImage(
+      final imageUrl = await StorageService().uploadMemoryImage(
         pickedFile,
         'memory_${widget.festival.id}_${DateTime.now().millisecondsSinceEpoch}',
       );
 
       final user = _authService.getCurrentUser();
+      final userName = await _authService.getCurrentUserName();
       await _hubService.addMemory(
         festivalId: widget.festival.id,
         memory: MemoryModel(
@@ -1070,6 +1168,7 @@ class _HubTabState extends State<HubTab> {
           imageUrl: imageUrl,
           caption: caption,
           createdBy: user?.uid ?? '',
+          creatorName: userName,
           createdAt: DateTime.now(),
         ),
       );
@@ -1084,6 +1183,12 @@ class _HubTabState extends State<HubTab> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Failed to upload: $e')),
         );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isUploadingMemory = false;
+        });
       }
     }
   }

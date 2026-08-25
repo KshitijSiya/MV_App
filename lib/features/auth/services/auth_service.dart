@@ -29,6 +29,21 @@ class AuthService {
         });
   }
 
+  // Get current user's name
+  Future<String> getCurrentUserName() async {
+    final user = _firebaseAuth.currentUser;
+    if (user == null) return 'Unknown';
+    try {
+      final doc = await _firestore.collection('users').doc(user.uid).get();
+      if (doc.exists && doc.data() != null) {
+        return doc.data()!['username'] ?? 'Unknown';
+      }
+    } catch (e) {
+      print('Error fetching user name: $e');
+    }
+    return 'Unknown';
+  }
+
   // Sign in with email AND password
   Future<UserCredential> signInWithEmailAndPassword(String email, String password) async {
     try {

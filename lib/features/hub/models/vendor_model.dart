@@ -5,10 +5,8 @@ class VendorModel {
   final String name;
   final String phone;
   final String notes;
-  final List<String> festivalIds; // Mapped festivals
-  final String? originFestivalName;
-  final int? originYear;
   final String createdBy;
+  final String creatorName;
   final DateTime createdAt;
 
   VendorModel({
@@ -16,10 +14,8 @@ class VendorModel {
     required this.name,
     required this.phone,
     this.notes = '',
-    required this.festivalIds,
-    this.originFestivalName,
-    this.originYear,
     required this.createdBy,
+    required this.creatorName,
     required this.createdAt,
   });
 
@@ -28,10 +24,8 @@ class VendorModel {
       'name': name,
       'phone': phone,
       'notes': notes,
-      'festivalIds': festivalIds,
-      'originFestivalName': originFestivalName,
-      'originYear': originYear,
       'createdBy': createdBy,
+      'creatorName': creatorName,
       'createdAt': Timestamp.fromDate(createdAt),
     };
   }
@@ -43,10 +37,8 @@ class VendorModel {
       name: data['name'] ?? '',
       phone: data['phone'] ?? '',
       notes: data['notes'] ?? '',
-      festivalIds: List<String>.from(data['festivalIds'] ?? []),
-      originFestivalName: data['originFestivalName'],
-      originYear: data['originYear'],
       createdBy: data['createdBy'] ?? '',
+      creatorName: data['creatorName'] ?? 'Unknown',
       createdAt: data['createdAt'] != null
           ? (data['createdAt'] as Timestamp).toDate()
           : DateTime.now(),

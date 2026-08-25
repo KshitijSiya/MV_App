@@ -3,6 +3,7 @@
 
 import 'package:flutter/foundation.dart'; // For kIsWeb & Uint8List
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 // REMOVED: import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
@@ -257,6 +258,7 @@ class _AddBillScreenState extends State<AddBillScreen> {
                     TextFormField(
                       controller: _titleController,
                       decoration: const InputDecoration(labelText: 'Title'),
+                      inputFormatters: [LengthLimitingTextInputFormatter(30)],
                       validator: (value) {
                         if (value == null || value.isEmpty) {
                           return 'Please enter a title';
@@ -304,6 +306,7 @@ class _AddBillScreenState extends State<AddBillScreen> {
                       decoration: const InputDecoration(
                         labelText: 'Paid By (Optional)',
                       ),
+                      inputFormatters: [LengthLimitingTextInputFormatter(30)],
                     ),
 
                     TextFormField(
@@ -311,6 +314,7 @@ class _AddBillScreenState extends State<AddBillScreen> {
                       decoration:
                           const InputDecoration(labelText: 'Description (Optional)'),
                       maxLines: 3,
+                      inputFormatters: [LengthLimitingTextInputFormatter(150)],
                     ),
                     const SizedBox(height: 16),
                     Row(

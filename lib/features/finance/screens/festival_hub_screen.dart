@@ -129,11 +129,13 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                       decoration: InputDecoration(
                         labelText: isRefund ? 'Refunded To' : 'Received From',
                       ),
+                      inputFormatters: [LengthLimitingTextInputFormatter(30)],
                     ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: handledByController,
                       decoration: const InputDecoration(labelText: 'Handled By'),
+                      inputFormatters: [LengthLimitingTextInputFormatter(30)],
                     ),
                   ],
                 ),
@@ -240,6 +242,7 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
           controller: controller,
           decoration: const InputDecoration(labelText: 'Festival Name'),
           autofocus: true,
+          inputFormatters: [LengthLimitingTextInputFormatter(30)],
         ),
         actions: [
           TextButton(

@@ -89,6 +89,7 @@ class _FundManagementScreenState extends State<FundManagementScreen> {
                       decoration: const InputDecoration(
                         labelText: 'Received From',
                       ),
+                      inputFormatters: [LengthLimitingTextInputFormatter(30)],
                       validator: (val) =>
                           val == null || val.isEmpty ? 'Required' : null,
                     ),
@@ -98,6 +99,7 @@ class _FundManagementScreenState extends State<FundManagementScreen> {
                       decoration: const InputDecoration(
                         labelText: 'Handled By',
                       ),
+                      inputFormatters: [LengthLimitingTextInputFormatter(30)],
                       validator: (val) =>
                           val == null || val.isEmpty ? 'Required' : null,
                     ),

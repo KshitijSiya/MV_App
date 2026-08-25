@@ -5,6 +5,8 @@ class TodoItemModel {
   final String text;
   final bool isDone;
   final String createdBy;
+  final String creatorName;
+  final String completedByName;
   final DateTime createdAt;
 
   TodoItemModel({
@@ -12,6 +14,8 @@ class TodoItemModel {
     required this.text,
     this.isDone = false,
     required this.createdBy,
+    required this.creatorName,
+    this.completedByName = '',
     required this.createdAt,
   });
 
@@ -20,6 +24,8 @@ class TodoItemModel {
       'text': text,
       'isDone': isDone,
       'createdBy': createdBy,
+      'creatorName': creatorName,
+      'completedByName': completedByName,
       'createdAt': Timestamp.fromDate(createdAt),
     };
   }
@@ -30,6 +36,8 @@ class TodoItemModel {
       text: data['text'] ?? '',
       isDone: data['isDone'] ?? false,
       createdBy: data['createdBy'] ?? '',
+      creatorName: data['creatorName'] ?? 'Unknown',
+      completedByName: data['completedByName'] ?? '',
       createdAt: data['createdAt'] != null
           ? (data['createdAt'] as Timestamp).toDate()
           : DateTime.now(),
@@ -42,6 +50,7 @@ class TodoGroupModel {
   final String title;
   final List<TodoItemModel> items;
   final String createdBy;
+  final String creatorName;
   final DateTime createdAt;
 
   TodoGroupModel({
@@ -49,6 +58,7 @@ class TodoGroupModel {
     required this.title,
     required this.items,
     required this.createdBy,
+    required this.creatorName,
     required this.createdAt,
   });
 
@@ -60,6 +70,7 @@ class TodoGroupModel {
       'title': title,
       'items': items.map((i) => i.toMap()).toList(),
       'createdBy': createdBy,
+      'creatorName': creatorName,
       'createdAt': Timestamp.fromDate(createdAt),
     };
   }
@@ -77,6 +88,7 @@ class TodoGroupModel {
       title: data['title'] ?? '',
       items: items,
       createdBy: data['createdBy'] ?? '',
+      creatorName: data['creatorName'] ?? 'Unknown',
       createdAt: data['createdAt'] != null
           ? (data['createdAt'] as Timestamp).toDate()
           : DateTime.now(),

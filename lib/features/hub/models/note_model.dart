@@ -5,6 +5,7 @@ class NoteModel {
   final String title;
   final String content;
   final String createdBy;
+  final String creatorName;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -13,6 +14,7 @@ class NoteModel {
     required this.title,
     required this.content,
     required this.createdBy,
+    required this.creatorName,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -22,6 +24,7 @@ class NoteModel {
       'title': title,
       'content': content,
       'createdBy': createdBy,
+      'creatorName': creatorName,
       'createdAt': Timestamp.fromDate(createdAt),
       'updatedAt': Timestamp.fromDate(updatedAt),
     };
@@ -34,6 +37,7 @@ class NoteModel {
       title: data['title'] ?? '',
       content: data['content'] ?? '',
       createdBy: data['createdBy'] ?? '',
+      creatorName: data['creatorName'] ?? 'Unknown',
       createdAt: data['createdAt'] != null
           ? (data['createdAt'] as Timestamp).toDate()
           : DateTime.now(),

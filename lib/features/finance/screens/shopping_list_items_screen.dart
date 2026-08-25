@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:mv_app/features/finance/models/shopping_list_item_model.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
 
@@ -32,6 +33,7 @@ class _ShoppingListItemsScreenState extends State<ShoppingListItemsScreen> {
           content: TextField(
             controller: _itemNameController,
             decoration: const InputDecoration(hintText: "Item Name"),
+            inputFormatters: [LengthLimitingTextInputFormatter(30)],
           ),
           actions: [
             TextButton(

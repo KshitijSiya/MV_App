@@ -51,5 +51,7 @@
 	<string>This app needs access to your camera to take photos of bill receipts.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>This app needs access to your microphone (for video) when taking a photo of a bill receipt.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>This app needs access to your contacts to quickly add vendors.</string>
 </dict>
 </plist>

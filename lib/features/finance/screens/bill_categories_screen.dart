@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:mv_app/features/finance/models/bill_category_model.dart';
 import 'package:mv_app/features/finance/screens/bills_list_screen.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
@@ -33,6 +34,7 @@ class _BillCategoriesScreenState extends State<BillCategoriesScreen> {
           content: TextField(
             controller: _categoryNameController,
             decoration: const InputDecoration(hintText: "Category Name"),
+            inputFormatters: [LengthLimitingTextInputFormatter(30)],
           ),
           actions: [
             TextButton(

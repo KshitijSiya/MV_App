@@ -2,6 +2,7 @@
 // --- FULL FILE: CASH BOX LOGIC UPDATE ---
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:mv_app/features/finance/models/bill_category_model.dart';
 import 'package:mv_app/features/finance/models/bill_model.dart';
@@ -152,6 +153,7 @@ class _FinanceHomeScreenState extends State<FinanceHomeScreen> {
                 controller: nameController,
                 decoration: const InputDecoration(labelText: 'Category Name'),
                 autofocus: true,
+                inputFormatters: [LengthLimitingTextInputFormatter(30)],
               ),
               actions: [
                 TextButton(

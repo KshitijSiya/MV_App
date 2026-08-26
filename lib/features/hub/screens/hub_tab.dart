@@ -35,6 +35,11 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
   String _vendorSearchQuery = '';
   bool _isUploadingMemory = false;
 
+  late Stream<List<TodoGroupModel>> _todoStream;
+  late Stream<List<NoteModel>> _notesStream;
+  late Stream<List<VendorModel>> _vendorsStream;
+  late Stream<List<MemoryModel>> _memoriesStream;
+
   static const List<String> _chipLabels = ['To-Do', 'Notes', 'Vendors', 'Memories'];
   static const List<IconData> _chipIcons = [
     Icons.checklist,
@@ -42,6 +47,27 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
     Icons.phone,
     Icons.photo_library_outlined,
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _initStreams();
+  }
+
+  @override
+  void didUpdateWidget(HubTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.festival.id != widget.festival.id) {
+      _initStreams();
+    }
+  }
+
+  void _initStreams() {
+    _todoStream = _hubService.getTodoGroupsStream(widget.festival.id);
+    _notesStream = _hubService.getNotesStream(widget.festival.id);
+    _vendorsStream = _hubService.getGlobalVendorsStream();
+    _memoriesStream = _hubService.getMemoriesStream(widget.festival.id);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -113,7 +139,7 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
   // ==========================================
   Widget _buildTodoSection() {
     return StreamBuilder<List<TodoGroupModel>>(
-      stream: _hubService.getTodoGroupsStream(widget.festival.id),
+      stream: _todoStream,
       builder: (context, snapshot) {
         var groups = snapshot.data ?? [];
         
@@ -489,7 +515,7 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
   // ==========================================
   Widget _buildNotesSection() {
     return StreamBuilder<List<NoteModel>>(
-      stream: _hubService.getNotesStream(widget.festival.id),
+      stream: _notesStream,
       builder: (context, snapshot) {
         final notes = snapshot.data ?? [];
         return Column(
@@ -722,7 +748,7 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
         ),
         Expanded(
           child: StreamBuilder<List<VendorModel>>(
-            stream: _hubService.getGlobalVendorsStream(),
+            stream: _vendorsStream,
             builder: (context, snapshot) {
               var allVendors = snapshot.data ?? [];
               
@@ -977,7 +1003,7 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
   // ==========================================
   Widget _buildMemoriesSection() {
     return StreamBuilder<List<MemoryModel>>(
-      stream: _hubService.getMemoriesStream(widget.festival.id),
+      stream: _memoriesStream,
       builder: (context, snapshot) {
         final memories = snapshot.data ?? [];
         return Column(
@@ -989,14 +1015,22 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
                 children: [
                   Text('${memories.length} / ${HubService.maxMemories} Photos',
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
-                  if (memories.length < HubService.maxMemories)
-                    _isUploadingMemory 
-                    ? const SizedBox(height: 24, width: 24, child: CircularProgressIndicator(strokeWidth: 2))
-                    : TextButton.icon(
-                      onPressed: () => _pickAndUploadMemory(),
-                      icon: const Icon(Icons.add_a_photo, size: 18),
-                      label: const Text('Add Photo'),
-                    ),
+                  StreamBuilder<String>(
+                    stream: _authService.getUserRoleStream(),
+                    builder: (context, snapshot) {
+                      final role = snapshot.data ?? 'Viewer';
+                      if (role == 'Viewer' || memories.length >= HubService.maxMemories) {
+                        return const SizedBox.shrink();
+                      }
+                      return _isUploadingMemory 
+                          ? const SizedBox(height: 24, width: 24, child: CircularProgressIndicator(strokeWidth: 2))
+                          : TextButton.icon(
+                              onPressed: () => _pickAndUploadMemory(),
+                              icon: const Icon(Icons.add_a_photo, size: 18),
+                              label: const Text('Add Photo'),
+                            );
+                    },
+                  ),
                 ],
               ),
             ),
@@ -1215,16 +1249,24 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
   }
 
   Widget _buildAddButton(String label, VoidCallback onPressed) {
-    return Padding(
-      padding: const EdgeInsets.all(12.0),
-      child: SizedBox(
-        width: double.infinity,
-        child: ElevatedButton.icon(
-          onPressed: onPressed,
-          icon: const Icon(Icons.add),
-          label: Text(label),
-        ),
-      ),
+    return StreamBuilder<String>(
+      stream: _authService.getUserRoleStream(),
+      builder: (context, snapshot) {
+        final role = snapshot.data ?? 'Viewer';
+        if (role == 'Viewer') return const SizedBox.shrink();
+
+        return Padding(
+          padding: const EdgeInsets.all(12.0),
+          child: SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: onPressed,
+              icon: const Icon(Icons.add),
+              label: Text(label),
+            ),
+          ),
+        );
+      },
     );
   }
 

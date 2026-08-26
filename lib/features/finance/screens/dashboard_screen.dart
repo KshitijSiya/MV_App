@@ -1,6 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:mv_app/core/services/update_service.dart';
 import 'package:mv_app/features/finance/models/festival_model.dart';
 import 'package:mv_app/features/finance/models/festival_fund_model.dart';
 import 'package:mv_app/features/finance/models/festival_bill_model.dart';
@@ -25,6 +28,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   final FinanceService _financeService = FinanceService();
   final AuthService _authService = AuthService();
   
+  bool _showWebBanner = true;
   late int _selectedYear;
   final List<int> _availableYears = [];
   final NumberFormat _currencyFormat = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
@@ -710,6 +714,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // 0. Web Download Banner (Dismissible)
+          _buildWebDownloadBanner(),
+
           // 1. Global Budget Card
           _buildGlobalBudgetCard(),
           
@@ -939,6 +946,68 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildWebDownloadBanner() {
+    if (!kIsWeb || !_showWebBanner) return const SizedBox.shrink();
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.primaryContainer.withOpacity(0.35),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: Theme.of(context).colorScheme.primary.withOpacity(0.3),
+        ),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.android, color: Colors.green, size: 22),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Text(
+              'Get Android App for better experience!',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+            ),
+          ),
+          FilledButton.tonal(
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              visualDensity: VisualDensity.compact,
+            ),
+            onPressed: () async {
+              final config = await UpdateService().getUpdateConfig();
+              final url = config?.updateUrl ?? '';
+              if (url.isNotEmpty) {
+                final uri = Uri.parse(url);
+                if (await canLaunchUrl(uri)) {
+                  await launchUrl(uri, mode: LaunchMode.externalApplication);
+                  return;
+                }
+              }
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('APK download link is coming soon!')),
+                );
+              }
+            },
+            child: const Text('Download', style: TextStyle(fontSize: 12)),
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            icon: const Icon(Icons.close, size: 18),
+            onPressed: () {
+              setState(() {
+                _showWebBanner = false;
+              });
+            },
+            tooltip: 'Dismiss',
+            visualDensity: VisualDensity.compact,
+          ),
+        ],
+      ),
     );
   }
 }

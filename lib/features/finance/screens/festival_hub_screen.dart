@@ -691,37 +691,46 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                       // Health card
                       _buildBudgetHealthCard(totalFunds, cashSpent, pendingDues),
 
-                      // Quick Action buttons
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 6.0),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: ElevatedButton.icon(
-                                onPressed: () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (context) => AddBillScreen(
-                                        festival: festival,
-                                      ),
-                                    ),
-                                  );
-                                },
-                                icon: const Icon(Icons.receipt),
-                                label: const Text('Add Receipt'),
-                              ),
+                      // Quick Action buttons (Hidden for Viewers)
+                      StreamBuilder<String>(
+                        stream: _authService.getUserRoleStream(),
+                        builder: (context, roleSnap) {
+                          final role = roleSnap.data ?? 'Viewer';
+                          if (role == 'Viewer') {
+                            return const SizedBox.shrink();
+                          }
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 6.0),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: ElevatedButton.icon(
+                                    onPressed: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (context) => AddBillScreen(
+                                            festival: festival,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                    icon: const Icon(Icons.receipt),
+                                    label: const Text('Add Receipt'),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: ElevatedButton.icon(
+                                    onPressed: () => _showAddFundDialog(totalFunds - cashSpent),
+                                    icon: const Icon(Icons.volunteer_activism),
+                                    label: const Text('Add Fund / Refund'),
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: ElevatedButton.icon(
-                                onPressed: () => _showAddFundDialog(totalFunds - cashSpent),
-                                icon: const Icon(Icons.volunteer_activism),
-                                label: const Text('Add Fund / Refund'),
-                              ),
-                            ),
-                          ],
-                        ),
+                          );
+                        },
                       ),
 
                       // Segmented Pill Control: Expenses vs Collections

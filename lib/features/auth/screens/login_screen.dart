@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:mv_app/core/services/update_service.dart';
 import 'package:mv_app/features/auth/screens/signup_screen.dart';
 import 'package:mv_app/features/auth/services/auth_service.dart';
 
@@ -187,6 +190,36 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ],
             ),
+            if (kIsWeb) ...[
+              const SizedBox(height: 28),
+              const Divider(),
+              const SizedBox(height: 12),
+              Center(
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    final config = await UpdateService().getUpdateConfig();
+                    final url = config?.updateUrl ?? '';
+                    if (url.isNotEmpty) {
+                      final uri = Uri.parse(url);
+                      if (await canLaunchUrl(uri)) {
+                        await launchUrl(uri, mode: LaunchMode.externalApplication);
+                        return;
+                      }
+                    }
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('APK download link is coming soon!')),
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.android, color: Colors.green),
+                  label: const Text('Download Android App (.apk)'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),

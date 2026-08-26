@@ -124,9 +124,16 @@ class _GlobalVendorsScreenState extends State<GlobalVendorsScreen> {
           );
         },
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _showAddVendorDialog(),
-        child: const Icon(Icons.add),
+      floatingActionButton: StreamBuilder<String>(
+        stream: _authService.getUserRoleStream(),
+        builder: (context, snapshot) {
+          final role = snapshot.data ?? 'Viewer';
+          if (role == 'Viewer') return const SizedBox.shrink();
+          return FloatingActionButton(
+            onPressed: () => _showAddVendorDialog(),
+            child: const Icon(Icons.add),
+          );
+        },
       ),
     );
   }

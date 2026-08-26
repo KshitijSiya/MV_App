@@ -1,5 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:mv_app/core/services/update_service.dart';
 import 'package:mv_app/features/auth/services/auth_service.dart';
 import 'package:mv_app/features/auth/models/user_model.dart';
 import 'package:mv_app/features/more/providers/theme_provider.dart';
@@ -91,6 +94,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
               // About Section
               _buildAboutSection(),
               const SizedBox(height: 24),
+
+              // Web Only: Download App Button
+              if (kIsWeb) ...[
+                _buildDownloadAppSection(),
+                const SizedBox(height: 24),
+              ],
 
               // Logout Button
               SizedBox(
@@ -341,6 +350,66 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 Icon(Icons.favorite, size: 16, color: Colors.red.shade400),
                 const Text(' by Kshitij Siya'),
               ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDownloadAppSection() {
+    return Card(
+      color: Theme.of(context).colorScheme.primaryContainer.withOpacity(0.4),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.android, color: Colors.green, size: 28),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Get the Android App',
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                      ),
+                      const Text(
+                        'Install MV Sync on your Android phone for a better mobile experience.',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () async {
+                  final config = await UpdateService().getUpdateConfig();
+                  final url = config?.updateUrl ?? '';
+                  if (url.isNotEmpty) {
+                    final uri = Uri.parse(url);
+                    if (await canLaunchUrl(uri)) {
+                      await launchUrl(uri, mode: LaunchMode.externalApplication);
+                      return;
+                    }
+                  }
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('APK download link is coming soon!')),
+                    );
+                  }
+                },
+                icon: const Icon(Icons.download),
+                label: const Text('Download APK'),
+              ),
             ),
           ],
         ),

@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart'; // For kIsWeb
 import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:provider/provider.dart';
 
+import 'package:mv_app/core/widgets/update_checker.dart';
 import 'package:mv_app/features/auth/auth_gate.dart';
 import 'package:mv_app/features/more/providers/theme_provider.dart';
 import 'package:mv_app/firebase_options.dart';
@@ -67,10 +68,38 @@ class MyApp extends StatelessWidget {
             theme: lightTheme,
             darkTheme: darkTheme,
             themeMode: themeProvider.themeMode,
-            home: const AuthGate(),
+            builder: (context, child) {
+              if (kIsWeb) {
+                final isDark = themeProvider.themeMode == ThemeMode.dark ||
+                    (themeProvider.themeMode == ThemeMode.system &&
+                        MediaQuery.platformBrightnessOf(context) == Brightness.dark);
+                final bgColor = isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9);
+                final borderColor = isDark ? const Color(0xFF1E293B) : const Color(0xFFCBD5E1);
+
+                return Container(
+                  color: bgColor,
+                  alignment: Alignment.topCenter,
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 600),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          border: Border.symmetric(
+                            vertical: BorderSide(color: borderColor, width: 1),
+                          ),
+                        ),
+                        child: child ?? const SizedBox.shrink(),
+                      ),
+                    ),
+                  ),
+                );
+              }
+              return child ?? const SizedBox.shrink();
+            },
+            home: const UpdateChecker(child: AuthGate()),
           );
         },
       ),
     );
   }
-}
+}

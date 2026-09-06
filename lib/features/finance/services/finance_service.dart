@@ -34,6 +34,7 @@ class FinanceService {
     required DateTime startDate,
     required DateTime endDate,
     required String createdBy,
+    String iconName = 'event',
   }) async {
     final docRef = _firestore.collection('festivals').doc();
     final festival = FestivalModel(
@@ -46,17 +47,50 @@ class FinanceService {
       isDeleted: false,
       createdBy: createdBy,
       createdAt: DateTime.now(),
+      iconName: iconName,
+      isPinned: false,
     );
     await docRef.set(festival.toMap());
   }
+
   Future<void> updateFestival({
     required String festivalId,
     required String newName,
+    String? iconName,
   }) async {
+    final Map<String, dynamic> data = {'name': newName};
+    if (iconName != null) {
+      data['iconName'] = iconName;
+    }
     await _firestore
         .collection('festivals')
         .doc(festivalId)
-        .update({'name': newName});
+        .update(data);
+  }
+
+  Future<void> togglePinFestival({
+    required String festivalId,
+    required bool isPinned,
+  }) async {
+    final batch = _firestore.batch();
+    
+    if (isPinned) {
+      // Unpin any other currently pinned festivals
+      final currentlyPinned = await _firestore
+          .collection('festivals')
+          .where('isPinned', isEqualTo: true)
+          .get();
+      for (var doc in currentlyPinned.docs) {
+        if (doc.id != festivalId) {
+          batch.update(doc.reference, {'isPinned': false});
+        }
+      }
+    }
+
+    final targetRef = _firestore.collection('festivals').doc(festivalId);
+    batch.update(targetRef, {'isPinned': isPinned});
+
+    await batch.commit();
   }
 
   Future<void> deleteFestival({
@@ -628,14 +662,126 @@ class FinanceService {
         .collection('bills')
         .doc(billId);
 
-    await docRef.update({'isDeleted': true});
+    final now = DateTime.now();
+    await docRef.update({
+      'isDeleted': true,
+      'deletedBy': deletedByUsername,
+      'deletedAt': Timestamp.fromDate(now),
+    });
 
     // Create Audit Log nested under this specific bill
     await docRef.collection('logs').add({
       'action': 'deleted',
       'changedBy': deletedBy,
       'changedByUsername': deletedByUsername,
-      'timestamp': Timestamp.fromDate(DateTime.now()),
+      'timestamp': Timestamp.fromDate(now),
+    });
+  }
+
+  /// Mark a festival bill's reimbursement as settled / paid from fund
+  Future<void> markFestivalBillReimbursed({
+    required String festivalId,
+    required String billId,
+    required String settledBy,
+    required String settledByUsername,
+  }) async {
+    final docRef = _firestore
+        .collection('festivals')
+        .doc(festivalId)
+        .collection('bills')
+        .doc(billId);
+
+    final now = DateTime.now();
+    await docRef.update({
+      'isReimbursement': false,
+      'updatedAt': Timestamp.fromDate(now),
+      'lastEditedBy': settledBy,
+    });
+
+    // Create Audit Log entry under this specific bill
+    await docRef.collection('logs').add({
+      'action': 'reimbursement_settled',
+      'changedBy': settledBy,
+      'changedByUsername': settledByUsername,
+      'timestamp': Timestamp.fromDate(now),
+    });
+  }
+
+  /// Stream a single festival bill for live updates
+  Stream<FestivalBillModel?> getFestivalBillStream({
+    required String festivalId,
+    required String billId,
+  }) {
+    return _firestore
+        .collection('festivals')
+        .doc(festivalId)
+        .collection('bills')
+        .doc(billId)
+        .snapshots()
+        .map((doc) {
+      if (!doc.exists || doc.data() == null) return null;
+      return FestivalBillModel.fromFirestore(doc);
+    });
+  }
+
+  /// Restore a soft-deleted festival bill
+  Future<void> restoreFestivalBill({
+    required String festivalId,
+    required String billId,
+    required String restoredBy,
+    required String restoredByUsername,
+  }) async {
+    final docRef = _firestore
+        .collection('festivals')
+        .doc(festivalId)
+        .collection('bills')
+        .doc(billId);
+
+    final now = DateTime.now();
+    await docRef.update({
+      'isDeleted': false,
+      'deletedBy': null,
+      'deletedAt': null,
+      'updatedAt': Timestamp.fromDate(now),
+      'lastEditedBy': restoredByUsername,
+    });
+
+    await docRef.collection('logs').add({
+      'action': 'restored',
+      'changedBy': restoredBy,
+      'changedByUsername': restoredByUsername,
+      'timestamp': Timestamp.fromDate(now),
+    });
+  }
+
+  /// Permanently delete a festival bill from Firestore
+  Future<void> permanentlyDeleteFestivalBill({
+    required String festivalId,
+    required String billId,
+  }) async {
+    final docRef = _firestore
+        .collection('festivals')
+        .doc(festivalId)
+        .collection('bills')
+        .doc(billId);
+
+    await docRef.delete();
+  }
+
+  /// Stream of all soft-deleted bills across all festivals (index-free)
+  Stream<List<FestivalBillModel>> getAllDeletedFestivalBillsStream() {
+    return _firestore.collection('festivals').snapshots().asyncMap((festivalSnapshot) async {
+      final List<FestivalBillModel> allDeletedBills = [];
+      for (var festDoc in festivalSnapshot.docs) {
+        final billsSnap = await festDoc.reference
+            .collection('bills')
+            .where('isDeleted', isEqualTo: true)
+            .get();
+        for (var billDoc in billsSnap.docs) {
+          allDeletedBills.add(FestivalBillModel.fromFirestore(billDoc));
+        }
+      }
+      return allDeletedBills;
     });
   }
 

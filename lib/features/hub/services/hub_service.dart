@@ -1,11 +1,43 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:mv_app/features/hub/models/vendor_model.dart';
+import 'package:mv_app/features/hub/models/member_contact_model.dart';
 import 'package:mv_app/features/hub/models/note_model.dart';
 import 'package:mv_app/features/hub/models/todo_group_model.dart';
 import 'package:mv_app/features/hub/models/memory_model.dart';
 
 class HubService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+
+  // ===== MEMBER & COMMITTEE DIRECTORY =====
+  Stream<List<MemberContactModel>> getMemberContactsStream() {
+    return _firestore
+        .collection('member_contacts')
+        .orderBy('name', descending: false)
+        .snapshots()
+        .map((snapshot) => snapshot.docs
+            .map((doc) => MemberContactModel.fromFirestore(doc))
+            .toList());
+  }
+
+  Future<void> addMemberContact(MemberContactModel member) async {
+    await _firestore
+        .collection('member_contacts')
+        .add(member.toMap());
+  }
+
+  Future<void> updateMemberContact(String memberId, Map<String, dynamic> data) async {
+    await _firestore
+        .collection('member_contacts')
+        .doc(memberId)
+        .update(data);
+  }
+
+  Future<void> deleteMemberContact(String memberId) async {
+    await _firestore
+        .collection('member_contacts')
+        .doc(memberId)
+        .delete();
+  }
 
   // ===== VENDORS (GLOBAL DIRECTORY) =====
   Stream<List<VendorModel>> getGlobalVendorsStream() {

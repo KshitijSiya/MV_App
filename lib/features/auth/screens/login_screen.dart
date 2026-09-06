@@ -197,14 +197,16 @@ class _LoginScreenState extends State<LoginScreen> {
               Center(
                 child: OutlinedButton.icon(
                   onPressed: () async {
-                    final config = await UpdateService().getUpdateConfig();
-                    final url = config?.updateUrl ?? '';
-                    if (url.isNotEmpty) {
-                      final uri = Uri.parse(url);
-                      if (await canLaunchUrl(uri)) {
+                    try {
+                      final config = await UpdateService().getUpdateConfig();
+                      final url = config?.updateUrl ?? '';
+                      if (url.isNotEmpty) {
+                        final uri = Uri.parse(url);
                         await launchUrl(uri, mode: LaunchMode.externalApplication);
                         return;
                       }
+                    } catch (e) {
+                      debugPrint('Error launching download URL: $e');
                     }
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(

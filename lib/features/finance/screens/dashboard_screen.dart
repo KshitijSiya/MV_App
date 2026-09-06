@@ -48,20 +48,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  IconData _getFestivalIcon(String name) {
-    final lower = name.toLowerCase();
-    if (lower.contains('holi')) {
-      return Icons.color_lens;
-    } else if (lower.contains('ganesh') || lower.contains('ganpati')) {
-      return Icons.diversity_3; 
-    } else if (lower.contains('kojagiri') || lower.contains('pournima')) {
-      return Icons.nights_stay;
-    }
-    return Icons.celebration; // Generic
-  }
+  static bool _hasAutoOpenedPinnedFestival = false;
+
+  static const Map<String, IconData> _festivalIconsMap = {
+    'ganpati': Icons.temple_hindu,
+    'ganpati_celebration': Icons.diversity_3,
+    'diwali': Icons.lightbulb,
+    'diwali_lantern': Icons.flare,
+    'holi': Icons.color_lens,
+    'water_splash': Icons.water_drop,
+    'kojagiri': Icons.nights_stay,
+    'milk_pot': Icons.soup_kitchen,
+    'dahihandi': Icons.emoji_events,
+    'pyramid': Icons.groups_3,
+    'navratri': Icons.music_note,
+    'flag': Icons.flag,
+    'food': Icons.restaurant,
+    'sports': Icons.sports_cricket,
+    'star': Icons.stars,
+    'celebration': Icons.celebration,
+  };
 
   void _showAddFestivalDialog() {
     final TextEditingController nameController = TextEditingController();
+    String selectedIcon = 'event';
     bool isLoading = false;
     final currentUser = _authService.getCurrentUser();
     
@@ -74,20 +84,64 @@ class _DashboardScreenState extends State<DashboardScreen> {
           builder: (context, setDialogState) {
             return AlertDialog(
               title: const Text('Create New Festival'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: nameController,
-                    decoration: const InputDecoration(
-                      labelText: 'Festival Name',
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      controller: nameController,
+                      decoration: const InputDecoration(
+                        labelText: 'Festival Name',
+                        hintText: 'e.g. Ganpati Festival',
+                      ),
+                      inputFormatters: [LengthLimitingTextInputFormatter(30)],
+                      autofocus: true,
                     ),
-                    inputFormatters: [LengthLimitingTextInputFormatter(30)],
-                    autofocus: true,
-                  ),
-                  const SizedBox(height: 16),
-                  Text('Year: $_selectedYear', style: const TextStyle(fontWeight: FontWeight.bold)),
-                ],
+                    const SizedBox(height: 16),
+                    Text('Year: $_selectedYear', style: const TextStyle(fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 16),
+                    const Text('Choose Festival Icon:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: _festivalIconsMap.entries.map((entry) {
+                        final isSelected = selectedIcon == entry.key;
+                        return InkWell(
+                          onTap: () {
+                            setDialogState(() {
+                              selectedIcon = entry.key;
+                            });
+                          },
+                          borderRadius: BorderRadius.circular(8),
+                          child: Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? Theme.of(context).colorScheme.primaryContainer
+                                  : Theme.of(context).colorScheme.surface,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: isSelected
+                                    ? Theme.of(context).colorScheme.primary
+                                    : Colors.grey.withOpacity(0.3),
+                                width: isSelected ? 2 : 1,
+                              ),
+                            ),
+                            child: Icon(
+                              entry.value,
+                              color: isSelected
+                                  ? Theme.of(context).colorScheme.onPrimaryContainer
+                                  : null,
+                              size: 24,
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                ),
               ),
               actions: [
                 TextButton(
@@ -106,10 +160,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             await _financeService.addFestival(
                               name: nameController.text.trim(),
                               year: _selectedYear,
-                              type: 'simple', // defaulting to simple structure
+                              type: 'simple',
                               startDate: DateTime.now(),
                               endDate: DateTime.now().add(const Duration(days: 7)),
                               createdBy: currentUser.uid,
+                              iconName: selectedIcon,
                             );
 
                             if (ctx.mounted) {
@@ -124,6 +179,114 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Text('Create'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _showEditFestivalDialog(FestivalModel festival) {
+    final TextEditingController nameController = TextEditingController(text: festival.name);
+    String selectedIcon = festival.iconName;
+    bool isLoading = false;
+
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Edit Festival'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      controller: nameController,
+                      decoration: const InputDecoration(
+                        labelText: 'Festival Name',
+                      ),
+                      inputFormatters: [LengthLimitingTextInputFormatter(30)],
+                    ),
+                    const SizedBox(height: 16),
+                    const Text('Choose Festival Icon:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: _festivalIconsMap.entries.map((entry) {
+                        final isSelected = selectedIcon == entry.key;
+                        return InkWell(
+                          onTap: () {
+                            setDialogState(() {
+                              selectedIcon = entry.key;
+                            });
+                          },
+                          borderRadius: BorderRadius.circular(8),
+                          child: Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? Theme.of(context).colorScheme.primaryContainer
+                                  : Theme.of(context).colorScheme.surface,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: isSelected
+                                    ? Theme.of(context).colorScheme.primary
+                                    : Colors.grey.withOpacity(0.3),
+                                width: isSelected ? 2 : 1,
+                              ),
+                            ),
+                            child: Icon(
+                              entry.value,
+                              color: isSelected
+                                  ? Theme.of(context).colorScheme.onPrimaryContainer
+                                  : null,
+                              size: 24,
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isLoading ? null : () => Navigator.of(ctx).pop(),
+                  child: const Text('Cancel'),
+                ),
+                TextButton(
+                  onPressed: isLoading
+                      ? null
+                      : () async {
+                          if (nameController.text.isNotEmpty) {
+                            setDialogState(() {
+                              isLoading = true;
+                            });
+
+                            await _financeService.updateFestival(
+                              festivalId: festival.id,
+                              newName: nameController.text.trim(),
+                              iconName: selectedIcon,
+                            );
+
+                            if (ctx.mounted) {
+                              Navigator.of(ctx).pop();
+                            }
+                          }
+                        },
+                  child: isLoading
+                      ? const SizedBox(
+                          height: 20,
+                          width: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Save'),
                 ),
               ],
             );
@@ -739,6 +902,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
                 final festivals = snapshot.data ?? [];
 
+                // Auto-open pinned festival once per session on initial load
+                if (!_hasAutoOpenedPinnedFestival && festivals.isNotEmpty) {
+                  final pinned = festivals.where((f) => f.isPinned).firstOrNull;
+                  if (pinned != null) {
+                    _hasAutoOpenedPinnedFestival = true;
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (!mounted) return;
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => FestivalHubScreen(festivalId: pinned.id),
+                        ),
+                      );
+                    });
+                  }
+                }
+
+                // Sort pinned festivals to the top, then recent festivals first (newest to oldest)
+                festivals.sort((a, b) {
+                  if (a.isPinned && !b.isPinned) return -1;
+                  if (!a.isPinned && b.isPinned) return 1;
+                  return b.startDate.compareTo(a.startDate);
+                });
+
                 // EMPTY STATE
                 if (festivals.isEmpty) {
                   return Center(
@@ -764,6 +951,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     final festival = festivals[index];
                     return Card(
                       margin: const EdgeInsets.only(bottom: 16),
+                      shape: festival.isPinned
+                          ? RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              side: BorderSide(color: Theme.of(context).colorScheme.primary, width: 1.5),
+                            )
+                          : null,
                       child: InkWell(
                         borderRadius: BorderRadius.circular(12),
                         onTap: () {
@@ -777,30 +970,124 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           );
                         },
                         child: Padding(
-                          padding: const EdgeInsets.all(20.0),
+                          padding: const EdgeInsets.all(16.0),
                           child: Row(
                             children: [
                               Container(
                                 padding: const EdgeInsets.all(12),
                                 decoration: BoxDecoration(
-                                  color: Theme.of(context).colorScheme.primaryContainer,
+                                  color: festival.isPinned
+                                      ? Theme.of(context).colorScheme.primary
+                                      : Theme.of(context).colorScheme.primaryContainer,
                                   shape: BoxShape.circle,
                                 ),
                                 child: Icon(
-                                  _getFestivalIcon(festival.name),
-                                  color: Theme.of(context).colorScheme.onPrimaryContainer,
+                                  FestivalModel.getIconData(festival.iconName),
+                                  color: festival.isPinned
+                                      ? Theme.of(context).colorScheme.onPrimary
+                                      : Theme.of(context).colorScheme.onPrimaryContainer,
                                 ),
                               ),
                               const SizedBox(width: 16),
                               Expanded(
-                                child: Text(
-                                  festival.name,
-                                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                  ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            festival.name,
+                                            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                        if (festival.isPinned) ...[
+                                          const SizedBox(width: 8),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: Theme.of(context).colorScheme.primary.withOpacity(0.15),
+                                              borderRadius: BorderRadius.circular(4),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(Icons.push_pin, size: 12, color: Theme.of(context).colorScheme.primary),
+                                                const SizedBox(width: 2),
+                                                Text(
+                                                  'ACTIVE',
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: Theme.of(context).colorScheme.primary,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ],
                                 ),
                               ),
-                              const Icon(Icons.chevron_right),
+                              StreamBuilder<String>(
+                                stream: _authService.getUserRoleStream(),
+                                builder: (context, roleSnap) {
+                                  if (roleSnap.data == 'Admin') {
+                                    return PopupMenuButton<String>(
+                                      onSelected: (val) {
+                                        if (val == 'edit') {
+                                          _showEditFestivalDialog(festival);
+                                        } else if (val == 'pin') {
+                                          _financeService.togglePinFestival(
+                                            festivalId: festival.id,
+                                            isPinned: !festival.isPinned,
+                                          );
+                                        } else if (val == 'delete') {
+                                          _showDeleteFestivalConfirmation(festival);
+                                        }
+                                      },
+                                      itemBuilder: (ctx) => [
+                                        const PopupMenuItem(
+                                          value: 'edit',
+                                          child: Row(
+                                            children: [
+                                              Icon(Icons.edit, size: 18),
+                                              SizedBox(width: 8),
+                                              Text('Edit Name & Icon'),
+                                            ],
+                                          ),
+                                        ),
+                                        PopupMenuItem(
+                                          value: 'pin',
+                                          child: Row(
+                                            children: [
+                                              Icon(festival.isPinned ? Icons.push_pin_outlined : Icons.push_pin, size: 18),
+                                              SizedBox(width: 8),
+                                              Text(festival.isPinned ? 'Unpin Festival' : 'Pin as Active Festival'),
+                                            ],
+                                          ),
+                                        ),
+                                        const PopupMenuItem(
+                                          value: 'delete',
+                                          child: Row(
+                                            children: [
+                                              Icon(Icons.delete, size: 18, color: Colors.red),
+                                              SizedBox(width: 8),
+                                              Text('Delete Festival', style: TextStyle(color: Colors.red)),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    );
+                                  }
+                                  return const Icon(Icons.chevron_right);
+                                },
+                              ),
                             ],
                           ),
                         ),
@@ -1005,6 +1292,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
             },
             tooltip: 'Dismiss',
             visualDensity: VisualDensity.compact,
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showDeleteFestivalConfirmation(FestivalModel festival) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Festival?'),
+        content: Text('Are you sure you want to delete "${festival.name}" and all associated records?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await _financeService.deleteFestival(festivalId: festival.id);
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Deleted "${festival.name}"')),
+                );
+              }
+            },
+            child: const Text('Delete'),
           ),
         ],
       ),

@@ -24,6 +24,7 @@ class BillLogScreen extends StatelessWidget {
   /// edited → "Edited"
   /// deleted → "Deleted"
   String _formatAction(String action) {
+    if (action == 'reimbursement_settled') return 'Reimbursed';
     return action[0].toUpperCase() + action.substring(1);
   }
 
@@ -141,6 +142,8 @@ class BillLogScreen extends StatelessWidget {
         return Colors.blue;
       case 'deleted':
         return Colors.red;
+      case 'reimbursement_settled':
+        return Colors.teal;
       default:
         return Colors.grey;
     }

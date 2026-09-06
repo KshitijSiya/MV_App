@@ -40,11 +40,20 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
     } catch (e) {
       if (!mounted) return;
+      String errorMessage = e.toString().replaceAll('Exception: ', '');
+      if (errorMessage.contains('username-already-in-use')) {
+        errorMessage = 'This username is already taken. Please choose another username.';
+      } else if (errorMessage.contains('email-already-in-use')) {
+        errorMessage = 'An account already exists for this email.';
+      } else if (errorMessage.contains('weak-password')) {
+        errorMessage = 'Password is too weak. Please use at least 6 characters.';
+      }
+
       showDialog(
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Sign Up Failed'),
-          content: Text(e.toString().replaceAll('Exception: ', '')),
+          content: Text(errorMessage),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),

@@ -104,4 +104,100 @@ class UserService {
           .toList();
     });
   }
+
+  // --- OWNERSHIP TRANSFER SYSTEM ---
+
+  /// Stream of pending admin transfer
+  Stream<AdminTransferModel?> getPendingAdminTransferStream() {
+    return _firestore
+        .collection('app_config')
+        .doc('admin_transfer')
+        .snapshots()
+        .map((doc) {
+      if (doc.exists && doc.data() != null && doc.data()!.isNotEmpty) {
+        return AdminTransferModel.fromMap(doc.data()!);
+      }
+      return null;
+    });
+  }
+
+  /// Initiate ownership transfer from current Admin to a Member
+  Future<void> initiateAdminTransfer({
+    required String fromUid,
+    required String fromUsername,
+    required String toUid,
+    required String toUsername,
+  }) async {
+    await _firestore.collection('app_config').doc('admin_transfer').set({
+      'fromUid': fromUid,
+      'fromUsername': fromUsername,
+      'toUid': toUid,
+      'toUsername': toUsername,
+      'timestamp': Timestamp.now(),
+    });
+  }
+
+  /// Cancel a pending admin transfer
+  Future<void> cancelAdminTransfer() async {
+    await _firestore.collection('app_config').doc('admin_transfer').delete();
+  }
+
+  /// Accept an admin transfer (promotes new user to Admin, demotes old user to Member)
+  Future<void> acceptAdminTransfer({
+    required String newAdminUid,
+    required String oldAdminUid,
+  }) async {
+    final batch = _firestore.batch();
+
+    // 1. Promote new admin
+    final newAdminRef = _firestore.collection('users').doc(newAdminUid);
+    batch.update(newAdminRef, {'role': 'Admin'});
+
+    // 2. Demote old admin to Member
+    final oldAdminRef = _firestore.collection('users').doc(oldAdminUid);
+    batch.update(oldAdminRef, {'role': 'Member'});
+
+    // 3. Delete transfer document
+    final transferRef = _firestore.collection('app_config').doc('admin_transfer');
+    batch.delete(transferRef);
+
+    await batch.commit();
+
+    _usernameCache.remove(newAdminUid);
+    _usernameCache.remove(oldAdminUid);
+  }
+
+  /// Decline an admin transfer
+  Future<void> declineAdminTransfer() async {
+    await cancelAdminTransfer();
+  }
 }
+
+class AdminTransferModel {
+  final String fromUid;
+  final String fromUsername;
+  final String toUid;
+  final String toUsername;
+  final DateTime timestamp;
+
+  AdminTransferModel({
+    required this.fromUid,
+    required this.fromUsername,
+    required this.toUid,
+    required this.toUsername,
+    required this.timestamp,
+  });
+
+  factory AdminTransferModel.fromMap(Map<String, dynamic> data) {
+    return AdminTransferModel(
+      fromUid: data['fromUid'] ?? '',
+      fromUsername: data['fromUsername'] ?? 'Admin',
+      toUid: data['toUid'] ?? '',
+      toUsername: data['toUsername'] ?? '',
+      timestamp: data['timestamp'] != null
+          ? (data['timestamp'] as Timestamp).toDate()
+          : DateTime.now(),
+    );
+  }
+}
+

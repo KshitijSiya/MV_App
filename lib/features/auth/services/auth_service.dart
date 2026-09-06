@@ -60,6 +60,18 @@ class AuthService {
   // Sign up with email AND password
   Future<UserCredential> signUpWithEmailAndPassword(String email, String password, String username) async {
     try {
+      final cleanUsername = username.trim();
+      // 0. Check if username is already taken
+      final existingUser = await _firestore
+          .collection('users')
+          .where('username', isEqualTo: cleanUsername)
+          .limit(1)
+          .get();
+
+      if (existingUser.docs.isNotEmpty) {
+        throw Exception('username-already-in-use');
+      }
+
       // 1. Create the user in Firebase Auth
       UserCredential userCredential = await _firebaseAuth.createUserWithEmailAndPassword(
         email: email,
@@ -70,7 +82,7 @@ class AuthService {
       await _firestore.collection('users').doc(userCredential.user!.uid).set({
         'uid': userCredential.user!.uid,
         'email': email,
-        'username': username,
+        'username': cleanUsername,
         'role': 'Viewer', // Assign the default 'Viewer' role as per the brief
         'createdAt': Timestamp.fromDate(DateTime.now()), // Track when user joined
         'preferences': {

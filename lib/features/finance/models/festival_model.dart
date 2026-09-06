@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
 
 class FestivalModel {
   final String id;
@@ -10,6 +11,8 @@ class FestivalModel {
   final bool isDeleted;
   final String createdBy;
   final DateTime createdAt;
+  final String iconName;
+  final bool isPinned;
 
   FestivalModel({
     required this.id,
@@ -21,6 +24,8 @@ class FestivalModel {
     this.isDeleted = false,
     required this.createdBy,
     required this.createdAt,
+    this.iconName = 'event',
+    this.isPinned = false,
   });
 
   Map<String, dynamic> toMap() {
@@ -34,6 +39,8 @@ class FestivalModel {
       'isDeleted': isDeleted,
       'createdBy': createdBy,
       'createdAt': Timestamp.fromDate(createdAt),
+      'iconName': iconName,
+      'isPinned': isPinned,
     };
   }
 
@@ -55,6 +62,70 @@ class FestivalModel {
       createdAt: data['createdAt'] != null
           ? (data['createdAt'] as Timestamp).toDate()
           : DateTime.now(),
+      iconName: data['iconName'] ?? 'event',
+      isPinned: data['isPinned'] ?? false,
     );
+  }
+
+  static IconData getIconData(String? icon) {
+    switch (icon) {
+      // Ganpati
+      case 'ganpati':
+      case 'temple':
+      case 'idol':
+        return Icons.temple_hindu;
+      case 'ganpati_celebration':
+        return Icons.diversity_3;
+
+      // Diwali
+      case 'diwali':
+      case 'diya':
+      case 'light':
+        return Icons.lightbulb;
+      case 'diwali_lantern':
+        return Icons.flare;
+
+      // Holi
+      case 'holi':
+      case 'colors':
+        return Icons.color_lens;
+      case 'water_splash':
+        return Icons.water_drop;
+
+      // Kojagiri Pournima
+      case 'kojagiri':
+      case 'moon':
+        return Icons.nights_stay;
+      case 'milk_pot':
+        return Icons.soup_kitchen;
+
+      // Dahi Handi
+      case 'dahihandi':
+      case 'handi':
+        return Icons.emoji_events;
+      case 'pyramid':
+        return Icons.groups_3;
+
+      // Navratri / Garba
+      case 'navratri':
+      case 'garba':
+      case 'music':
+        return Icons.music_note;
+
+      // General / Events
+      case 'flag':
+        return Icons.flag;
+      case 'food':
+      case 'feast':
+        return Icons.restaurant;
+      case 'sports':
+        return Icons.sports_cricket;
+      case 'star':
+        return Icons.stars;
+      case 'celebration':
+      case 'event':
+      default:
+        return Icons.celebration;
+    }
   }
 }

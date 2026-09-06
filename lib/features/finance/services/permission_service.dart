@@ -119,6 +119,23 @@ class PermissionService {
     return currentUserRole == 'Admin';
   }
 
+  /// Check if user can mark a reimbursement as settled/paid from fund
+  /// Rules:
+  /// - Bill must currently have isReimbursement == true
+  /// - Admin: Always can settle (anytime)
+  /// - Member/Creator: Can settle their own reimbursement (confirm receipt of funds)
+  /// - Viewer and other members: Cannot settle
+  static bool canSettleReimbursement({
+    required FestivalBillModel bill,
+    required String currentUserUid,
+    required String currentUserRole,
+  }) {
+    if (!bill.isReimbursement) return false;
+    if (currentUserRole == 'Admin') return true;
+    if (currentUserRole == 'Member' && bill.createdBy == currentUserUid) return true;
+    return false;
+  }
+
   /// Get remaining edit time in minutes (for UI display if needed)
   /// Returns -1 if already expired
   static int getRemainingEditMinutes(DateTime createdAt) {

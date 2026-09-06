@@ -7,6 +7,8 @@ import 'package:mv_app/features/auth/services/auth_service.dart';
 import 'package:mv_app/features/auth/models/user_model.dart';
 import 'package:mv_app/features/more/providers/theme_provider.dart';
 import 'package:mv_app/features/hub/screens/global_vendors_screen.dart';
+import 'package:mv_app/features/hub/screens/member_directory_screen.dart';
+import 'package:mv_app/features/admin/screens/admin_panel_screen.dart';
 import 'package:intl/intl.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -83,10 +85,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
               _buildProfileSection(user),
               const SizedBox(height: 24),
 
+              // Admin Panel (Admins only)
+              if (user.role == 'Admin') ...[
+                _buildAdminPanelSection(),
+                const SizedBox(height: 24),
+              ],
+
               // Theme Toggle
               _buildThemeSection(),
               const SizedBox(height: 24),
               
+              // Committee & Member Directory
+              _buildMemberDirectorySection(),
+              const SizedBox(height: 24),
+
               // Global Vendor Directory
               _buildVendorDirectorySection(),
               const SizedBox(height: 24),
@@ -95,11 +107,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
               _buildAboutSection(),
               const SizedBox(height: 24),
 
-              // Web Only: Download App Button
-              if (kIsWeb) ...[
-                _buildDownloadAppSection(),
-                const SizedBox(height: 24),
-              ],
+              // Download / Update App Card
+              _buildDownloadAppSection(),
+              const SizedBox(height: 24),
 
               // Logout Button
               SizedBox(
@@ -221,6 +231,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  Widget _buildMemberDirectorySection() {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.groups_outlined, color: Colors.indigo),
+        title: const Text('Committee & Member Directory', style: TextStyle(fontWeight: FontWeight.bold)),
+        subtitle: const Text('Society committee & resident contacts'),
+        trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const MemberDirectoryScreen()),
+          );
+        },
+      ),
+    );
+  }
+
   Widget _buildVendorDirectorySection() {
     return Card(
       child: ListTile(
@@ -289,6 +316,29 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  Widget _buildAdminPanelSection() {
+    return Card(
+      color: Colors.deepPurple.withOpacity(0.1),
+      child: ListTile(
+        leading: const Icon(Icons.admin_panel_settings, color: Colors.deepPurple, size: 28),
+        title: const Text(
+          'Admin Management',
+          style: TextStyle(fontWeight: FontWeight.bold, color: Colors.deepPurple),
+        ),
+        subtitle: const Text('Manage user roles and review soft-deleted receipts in Trash'),
+        trailing: const Icon(Icons.chevron_right, color: Colors.deepPurple),
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => const AdminPanelScreen(),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Widget _buildAboutSection() {
     return Card(
       child: Padding(
@@ -302,53 +352,35 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     fontWeight: FontWeight.bold,
                   ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             const Text(
               'MV Sync helps you manage group finances for festivals, trips, and events with your friends. Track expenses, manage funds, and stay accountable - all in one place.',
               style: TextStyle(height: 1.5),
             ),
             const Divider(height: 24),
-            Text(
-              'Version: v3.0',
-              style: TextStyle(
-                fontWeight: FontWeight.w500,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Released: ${DateFormat('MMMM yyyy').format(DateTime.now())}',
-              style: const TextStyle(color: Colors.grey),
-            ),
-            const Divider(height: 24),
-            Text(
-              'Features',
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Version: v3.7',
+                  style: TextStyle(
                     fontWeight: FontWeight.bold,
+                    color: Theme.of(context).colorScheme.primary,
                   ),
+                ),
+                Text(
+                  DateFormat('MMMM yyyy').format(DateTime.now()),
+                  style: const TextStyle(color: Colors.grey, fontSize: 13),
+                ),
+              ],
             ),
-            const SizedBox(height: 8),
-            _buildFeatureItem('Role-based access control'),
-            _buildFeatureItem('Fund management & Auditing'),
-            _buildFeatureItem('Real-time expense tracking'),
             const SizedBox(height: 16),
-            Text(
-              'Future Plans',
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-            ),
-            const SizedBox(height: 8),
-            _buildFeatureItem('Event planning and coordination'),
-            _buildFeatureItem('Year-wise financial comparison'),
-            _buildFeatureItem('PDF report generation and export'),
-            const Divider(height: 24),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Text('Made with '),
-                Icon(Icons.favorite, size: 16, color: Colors.red.shade400),
-                const Text(' by Kshitij Siya'),
+                const Text('Made with ', style: TextStyle(fontSize: 13)),
+                Icon(Icons.favorite, size: 15, color: Colors.red.shade400),
+                const Text(' by Kshitij Siya', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
               ],
             ),
           ],
@@ -366,20 +398,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
           children: [
             Row(
               children: [
-                const Icon(Icons.android, color: Colors.green, size: 28),
+                const Icon(
+                  Icons.android,
+                  color: Colors.green,
+                  size: 28,
+                ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Get the Android App',
+                        'Get the Latest Android App',
                         style: Theme.of(context).textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.bold,
                             ),
                       ),
+                      const SizedBox(height: 2),
                       const Text(
-                        'Install MV Sync on your Android phone for a better mobile experience.',
+                        'Download or update the latest MV Sync Android APK.',
                         style: TextStyle(fontSize: 12),
                       ),
                     ],
@@ -408,28 +445,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   }
                 },
                 icon: const Icon(Icons.download),
-                label: const Text('Download APK'),
+                label: const Text('Download Android APK'),
               ),
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildFeatureItem(String text) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Row(
-        children: [
-          Icon(
-            Icons.check_circle,
-            size: 16,
-            color: Theme.of(context).colorScheme.primary,
-          ),
-          const SizedBox(width: 8),
-          Expanded(child: Text(text)),
-        ],
       ),
     );
   }

@@ -24,6 +24,9 @@ class FestivalBillModel {
 
   final String? imageUrl; 
 
+  final String? deletedBy;
+  final DateTime? deletedAt;
+
   FestivalBillModel({
     required this.id,
     required this.festivalId,
@@ -42,6 +45,8 @@ class FestivalBillModel {
     this.lastEditedBy,
     this.paidBy,
     this.isReimbursement = false,
+    this.deletedBy,
+    this.deletedAt,
   });
 
   Map<String, dynamic> toMap() {
@@ -63,6 +68,8 @@ class FestivalBillModel {
       'lastEditedBy': lastEditedBy,
       'paidBy': paidBy,
       'isReimbursement': isReimbursement,
+      'deletedBy': deletedBy,
+      'deletedAt': deletedAt != null ? Timestamp.fromDate(deletedAt!) : null,
     };
   }
 
@@ -93,6 +100,8 @@ class FestivalBillModel {
       lastEditedBy: data['lastEditedBy'],
       paidBy: data['paidBy'],
       isReimbursement: data['isReimbursement'] ?? false,
+      deletedBy: data['deletedBy'],
+      deletedAt: data['deletedAt'] != null ? (data['deletedAt'] as Timestamp).toDate() : null,
     );
   }
 }

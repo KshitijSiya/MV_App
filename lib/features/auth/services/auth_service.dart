@@ -57,40 +57,133 @@ class AuthService {
     }
   }
 
-  // Sign up with email AND password
-  Future<UserCredential> signUpWithEmailAndPassword(String email, String password, String username) async {
+  // Check if username is available before sign-up
+  Future<bool> isUsernameAvailable(String username) async {
+    final clean = username.trim().toLowerCase();
+    if (clean.isEmpty) return false;
     try {
-      final cleanUsername = username.trim();
-      // 0. Check if username is already taken
-      final existingUser = await _firestore
-          .collection('users')
-          .where('username', isEqualTo: cleanUsername)
-          .limit(1)
-          .get();
+      final doc = await _firestore.collection('usernames').doc(clean).get();
+      return !doc.exists;
+    } catch (e) {
+      return true;
+    }
+  }
 
-      if (existingUser.docs.isNotEmpty) {
-        throw Exception('username-already-in-use');
+  // Sync existing users to the 'usernames' collection
+  Future<void> syncExistingUsernamesToRegistry() async {
+    try {
+      final user = _firebaseAuth.currentUser;
+      if (user == null) return;
+      final usersSnapshot = await _firestore.collection('users').get();
+      final batch = _firestore.batch();
+      bool hasUpdates = false;
+
+      for (final doc in usersSnapshot.docs) {
+        final data = doc.data();
+        final username = (data['username'] as String?)?.trim() ?? '';
+        if (username.isNotEmpty) {
+          final usernameRef = _firestore.collection('usernames').doc(username.toLowerCase());
+          batch.set(usernameRef, {
+            'uid': doc.id,
+            'username': username,
+            'updatedAt': Timestamp.now(),
+          }, SetOptions(merge: true));
+          hasUpdates = true;
+        }
       }
 
+      if (hasUpdates) {
+        await batch.commit();
+      }
+    } catch (e) {
+      print('Username registry sync notice: $e');
+    }
+  }
+
+  // Sign up with email AND password
+  Future<UserCredential> signUpWithEmailAndPassword(String email, String password, String username) async {
+    final cleanEmail = email.trim().toLowerCase();
+    final cleanUsername = username.trim();
+    final cleanUsernameLower = cleanUsername.toLowerCase();
+
+    if (cleanUsername.isEmpty) {
+      throw Exception('Please enter a username.');
+    }
+
+    // 0. Pre-check: verify username is available BEFORE creating auth account
+    try {
+      final usernameDoc = await _firestore.collection('usernames').doc(cleanUsernameLower).get();
+      if (usernameDoc.exists) {
+        throw Exception('username-already-in-use');
+      }
+    } catch (e) {
+      if (e.toString().contains('username-already-in-use')) {
+        rethrow;
+      }
+    }
+
+    try {
       // 1. Create the user in Firebase Auth
       UserCredential userCredential = await _firebaseAuth.createUserWithEmailAndPassword(
-        email: email,
+        email: cleanEmail,
         password: password,
       );
 
-      // 2. Create a document for the new user in the 'users' collection
-      await _firestore.collection('users').doc(userCredential.user!.uid).set({
-        'uid': userCredential.user!.uid,
-        'email': email,
-        'username': cleanUsername,
-        'role': 'Viewer', // Assign the default 'Viewer' role as per the brief
-        'createdAt': Timestamp.fromDate(DateTime.now()), // Track when user joined
-        'preferences': {
-          'darkMode': false, // Default to light mode
-        },
-      });
+      // 2. Check if username is already taken across users collection
+      try {
+        final existingUsers = await _firestore.collection('users').get();
+        final isTaken = existingUsers.docs.any((doc) {
+          if (doc.id == userCredential.user?.uid) return false;
+          final existingName = (doc.data()['username'] as String?)?.trim().toLowerCase() ?? '';
+          return existingName == cleanUsernameLower;
+        });
 
-      return userCredential;
+        if (isTaken) {
+          // Rollback: delete the newly created auth user since username is already claimed
+          await userCredential.user?.delete();
+          throw Exception('username-already-in-use');
+        }
+
+        // 3. Write user document and claim username in 'usernames' registry
+        final batch = _firestore.batch();
+        final userRef = _firestore.collection('users').doc(userCredential.user!.uid);
+        final usernameRef = _firestore.collection('usernames').doc(cleanUsernameLower);
+
+        batch.set(userRef, {
+          'uid': userCredential.user!.uid,
+          'email': cleanEmail,
+          'username': cleanUsername,
+          'role': 'Viewer', // Assign default 'Viewer' role
+          'createdAt': Timestamp.fromDate(DateTime.now()),
+          'preferences': {
+            'darkMode': false,
+          },
+        });
+
+        batch.set(usernameRef, {
+          'uid': userCredential.user!.uid,
+          'username': cleanUsername,
+          'createdAt': Timestamp.fromDate(DateTime.now()),
+        });
+
+        await batch.commit();
+
+        // 4. Send email verification
+        try {
+          await userCredential.user?.sendEmailVerification();
+        } catch (emailErr) {
+          print('Error sending verification email: $emailErr');
+        }
+
+        return userCredential;
+      } catch (firestoreError) {
+        // If anything fails during document creation or uniqueness check, clean up auth account
+        if (firestoreError.toString().contains('username-already-in-use')) {
+          rethrow;
+        }
+        await userCredential.user?.delete();
+        rethrow;
+      }
     } on FirebaseAuthException catch (e) {
       throw Exception(e.code);
     }
@@ -103,22 +196,19 @@ class AuthService {
 
   // Reset Password
   Future<void> resetPassword(String email) async {
+    final cleanEmail = email.trim().toLowerCase();
+    if (cleanEmail.isEmpty) {
+      throw Exception('Please enter your email address.');
+    }
     try {
-      // First check if the email exists
-      final signInMethods = await _firebaseAuth.fetchSignInMethodsForEmail(email);
-      
-      if (signInMethods.isEmpty) {
-        // Account doesn't exist
-        throw Exception('Account not found. Please check your email or sign up.');
-      }
-      
-      // Account exists, send reset email
-      await _firebaseAuth.sendPasswordResetEmail(email: email);
+      await _firebaseAuth.sendPasswordResetEmail(email: cleanEmail);
     } on FirebaseAuthException catch (e) {
-      if (e.code == 'invalid-email') {
-        throw Exception('Invalid email address.');
+      if (e.code == 'user-not-found') {
+        throw Exception('No account found with this email address.');
+      } else if (e.code == 'invalid-email') {
+        throw Exception('Please enter a valid email address.');
       }
-      throw Exception(e.code);
+      throw Exception(e.message ?? e.code);
     }
   }
 

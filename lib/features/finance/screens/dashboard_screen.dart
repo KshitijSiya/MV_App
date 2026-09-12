@@ -20,6 +20,10 @@ import 'package:mv_app/core/utils/loading_messages.dart';
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
 
+  static void resetAutoOpen() {
+    _DashboardScreenState._hasAutoOpenedPinnedFestival = false;
+  }
+
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
 }

@@ -3,6 +3,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:mv_app/features/auth/screens/login_screen.dart';
+import 'package:mv_app/features/auth/screens/verify_email_screen.dart';
 import 'package:mv_app/features/shell/screens/main_shell.dart';
 
 class AuthGate extends StatelessWidget {
@@ -12,18 +13,19 @@ class AuthGate extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       body: StreamBuilder<User?>(
-        stream: FirebaseAuth.instance.authStateChanges(),
+        stream: FirebaseAuth.instance.userChanges(),
         builder: (context, snapshot) {
-          
-          // --- CHANGE START ---
           // Check if the connection is still loading
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
-          // --- CHANGE END ---
 
           // User is logged in
           if (snapshot.hasData) {
+            final user = snapshot.data!;
+            if (!user.emailVerified) {
+              return VerifyEmailScreen(user: user);
+            }
             return const MainShell();
           }
           // User is NOT logged in

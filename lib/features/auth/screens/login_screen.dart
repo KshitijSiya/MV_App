@@ -22,20 +22,37 @@ class _LoginScreenState extends State<LoginScreen> {
 
   // Login method
   void login() async {
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+
+    if (email.isEmpty || password.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter both email and password.')),
+      );
+      return;
+    }
+
     try {
       // Call the sign in method from our auth service
       await _authService.signInWithEmailAndPassword(
-        _emailController.text,
-        _passwordController.text,
+        email,
+        password,
       );
     } catch (e) {
       // Check if the widget is still mounted before showing the dialog
       if (!mounted) return;
+      String error = e.toString().replaceAll('Exception: ', '');
+      if (error == 'user-not-found' || error == 'wrong-password' || error == 'invalid-credential') {
+        error = 'Invalid email or password. Please try again.';
+      } else if (error == 'invalid-email') {
+        error = 'Please enter a valid email address.';
+      }
+
       showDialog(
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Login Failed'),
-          content: Text(e.toString().replaceAll('Exception: ', '')),
+          content: Text(error),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
@@ -49,7 +66,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   // Forgot Password method
   void _showForgotPasswordDialog() async {
-    final emailController = TextEditingController();
+    final emailController = TextEditingController(text: _emailController.text.trim());
     
     final result = await showDialog<bool>(
       context: context,
@@ -87,7 +104,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (result == true && mounted) {
       try {
-        await _authService.resetPassword(emailController.text);
+        await _authService.resetPassword(emailController.text.trim());
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -101,7 +118,7 @@ class _LoginScreenState extends State<LoginScreen> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Error: ${e.toString().replaceAll('Exception: ', '')}'),
+              content: Text(e.toString().replaceAll('Exception: ', '')),
               backgroundColor: Colors.red,
             ),
           );
@@ -109,6 +126,8 @@ class _LoginScreenState extends State<LoginScreen> {
       }
     }
   }
+
+  bool _obscurePassword = true;
 
   @override
   Widget build(BuildContext context) {
@@ -134,11 +153,19 @@ class _LoginScreenState extends State<LoginScreen> {
             // Password Text Field
             TextField(
               controller: _passwordController,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Password',
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                  ),
+                  onPressed: () {
+                    setState(() => _obscurePassword = !_obscurePassword);
+                  },
+                ),
               ),
-              obscureText: true, // Hides the password
+              obscureText: _obscurePassword,
             ),
             const SizedBox(height: 8),
             // Forgot Password Link

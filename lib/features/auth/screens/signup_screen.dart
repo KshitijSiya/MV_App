@@ -15,21 +15,51 @@ class _SignUpScreenState extends State<SignUpScreen> {
   final TextEditingController _usernameController = TextEditingController();
   final AuthService _authService = AuthService();
 
+  bool _isLoading = false;
+
   void signUp() async {
+    final email = _emailController.text.trim();
+    final username = _usernameController.text.trim();
+    final password = _passwordController.text;
+    final confirmPassword = _confirmPasswordController.text;
+
+    if (email.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Please enter your email")),
+      );
+      return;
+    }
+
+    if (username.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Please enter a username")),
+      );
+      return;
+    }
+
+    if (password.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Please enter a password")),
+      );
+      return;
+    }
+
     // Check if passwords match
-    if (_passwordController.text != _confirmPasswordController.text) {
+    if (password != confirmPassword) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text("Passwords do not match!")),
       );
       return;
     }
 
+    setState(() => _isLoading = true);
+
     // Try to sign up
     try {
       await _authService.signUpWithEmailAndPassword(
-        _emailController.text,
-        _passwordController.text,
-        _usernameController.text,
+        email,
+        password,
+        username,
       );
       
       // If sign-up is successful, check if the widget is still mounted
@@ -47,6 +77,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
         errorMessage = 'An account already exists for this email.';
       } else if (errorMessage.contains('weak-password')) {
         errorMessage = 'Password is too weak. Please use at least 6 characters.';
+      } else if (errorMessage.contains('invalid-email')) {
+        errorMessage = 'Please enter a valid email address.';
       }
 
       showDialog(
@@ -62,8 +94,15 @@ class _SignUpScreenState extends State<SignUpScreen> {
           ],
         ),
       );
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
   }
+
+  bool _obscurePassword = true;
+  bool _obscureConfirmPassword = true;
 
   @override
   Widget build(BuildContext context) {
@@ -100,32 +139,54 @@ class _SignUpScreenState extends State<SignUpScreen> {
             // Password Text Field
             TextField(
               controller: _passwordController,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Password',
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                  ),
+                  onPressed: () {
+                    setState(() => _obscurePassword = !_obscurePassword);
+                  },
+                ),
               ),
-              obscureText: true,
+              obscureText: _obscurePassword,
             ),
             const SizedBox(height: 16),
             // Confirm Password Text Field
             TextField(
               controller: _confirmPasswordController,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Confirm Password',
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscureConfirmPassword ? Icons.visibility_off : Icons.visibility,
+                  ),
+                  onPressed: () {
+                    setState(() => _obscureConfirmPassword = !_obscureConfirmPassword);
+                  },
+                ),
               ),
-              obscureText: true,
+              obscureText: _obscureConfirmPassword,
             ),
             const SizedBox(height: 24),
             // Sign Up Button
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
-                onPressed: signUp,
+                onPressed: _isLoading ? null : signUp,
                 style: ElevatedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 16),
                 ),
-                child: const Text('Sign Up'),
+                child: _isLoading
+                    ? const SizedBox(
+                        height: 20,
+                        width: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Sign Up'),
               ),
             ),
           ],

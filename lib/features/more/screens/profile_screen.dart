@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -9,6 +8,7 @@ import 'package:mv_app/features/more/providers/theme_provider.dart';
 import 'package:mv_app/features/hub/screens/global_vendors_screen.dart';
 import 'package:mv_app/features/hub/screens/member_directory_screen.dart';
 import 'package:mv_app/features/admin/screens/admin_panel_screen.dart';
+import 'package:mv_app/features/finance/screens/dashboard_screen.dart';
 import 'package:intl/intl.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -42,8 +42,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
 
     if (confirmed == true && mounted) {
-      // Pop the profile screen first before signing out to avoid routing issues
-      Navigator.pop(context);
+      DashboardScreen.resetAutoOpen();
+      // Pop all pushed screens to return cleanly to root AuthGate
+      Navigator.of(context).popUntil((route) => route.isFirst);
       await _authService.signOut();
     }
   }
@@ -362,7 +363,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'Version: v3.7',
+                  'Version: v3.8',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     color: Theme.of(context).colorScheme.primary,

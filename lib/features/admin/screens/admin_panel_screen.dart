@@ -1,5 +1,4 @@
-// lib/features/admin/screens/admin_panel_screen.dart
-
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -22,6 +21,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with SingleTickerPr
   final FinanceService _financeService = FinanceService();
   final AuthService _authService = AuthService();
   final NumberFormat _currencyFormat = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
+  StreamSubscription<String>? _roleSubscription;
 
   String _userSearchQuery = '';
 
@@ -29,10 +29,24 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with SingleTickerPr
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+
+    // Auto-pop admin panel if user is no longer Admin
+    _roleSubscription = _authService.getUserRoleStream().listen((role) {
+      if (role != 'Admin' && mounted) {
+        Navigator.of(context).pop();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Admin ownership was transferred. You are now a Member.'),
+            backgroundColor: Colors.orange,
+          ),
+        );
+      }
+    });
   }
 
   @override
   void dispose() {
+    _roleSubscription?.cancel();
     _tabController.dispose();
     super.dispose();
   }

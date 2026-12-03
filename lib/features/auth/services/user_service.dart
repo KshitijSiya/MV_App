@@ -1,6 +1,7 @@
 // lib/features/auth/services/user_service.dart
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:mv_app/core/services/firestore_writer.dart';
 import 'package:mv_app/core/services/safe_save.dart';
 import 'package:mv_app/features/auth/models/user_model.dart';
 
@@ -73,13 +74,13 @@ class UserService {
   /// Update user role in Firestore (Admin only)
   /// Used by Admin Panel to promote/demote users
   Future<void> updateUserRole(String uid, String newRole) async {
-    final currentUserDoc = await _firestore.collection('users').doc(uid).get();
-    if (!currentUserDoc.exists) {
-      throw const SafeSaveException('That user no longer exists.');
-    }
-
-    await _firestore.collection('users').doc(uid).update({
-      'role': newRole,
+    final userRef = _firestore.collection('users').doc(uid);
+    await runWriteTransaction<void>(_firestore, (tx, w) async {
+      final currentUserDoc = await tx.get(userRef);
+      if (!currentUserDoc.exists) {
+        throw const SafeSaveException('That user no longer exists.');
+      }
+      w.update(userRef, {'role': newRole});
     });
     // Invalidate cache so next fetch gets fresh data
     _usernameCache.remove(uid);
@@ -130,23 +131,25 @@ class UserService {
     required String toUid,
     required String toUsername,
   }) async {
-    final caller = await getUserByUid(fromUid);
-    if (caller?.role != 'Admin') {
-      throw const SafeSaveException('Only the active Admin can transfer ownership.');
-    }
-
-    await _firestore.collection('app_config').doc('admin_transfer').set({
-      'fromUid': fromUid,
-      'fromUsername': fromUsername,
-      'toUid': toUid,
-      'toUsername': toUsername,
-      'timestamp': FieldValue.serverTimestamp(),
+    final callerRef = _firestore.collection('users').doc(fromUid);
+    await runWriteTransaction<void>(_firestore, (tx, w) async {
+      final caller = await tx.get(callerRef);
+      if (caller.data()?['role'] != 'Admin') {
+        throw const SafeSaveException('Only the active Admin can transfer ownership.');
+      }
+      w.set(_firestore.collection('app_config').doc('admin_transfer'), {
+        'fromUid': fromUid,
+        'fromUsername': fromUsername,
+        'toUid': toUid,
+        'toUsername': toUsername,
+        'timestamp': FieldValue.serverTimestamp(),
+      });
     });
   }
 
   /// Cancel a pending admin transfer
   Future<void> cancelAdminTransfer() async {
-    await _firestore.collection('app_config').doc('admin_transfer').delete();
+    await commitWrites(_firestore, (w) => w.delete(_firestore.collection('app_config').doc('admin_transfer')));
   }
 
   /// Accept an admin transfer (promotes new user to Admin, demotes old user to Member)
@@ -154,31 +157,25 @@ class UserService {
     required String newAdminUid,
     required String oldAdminUid,
   }) async {
-    // 0. Verify the transfer request actually still exists in Firestore
-    final transferDoc = await _firestore.collection('app_config').doc('admin_transfer').get();
-    if (!transferDoc.exists) {
-      throw const SafeSaveException('This transfer request is no longer valid or was cancelled by the owner.');
-    }
-    final data = transferDoc.data() ?? {};
-    if (data['toUid'] != newAdminUid || data['fromUid'] != oldAdminUid) {
-      throw const SafeSaveException('This transfer request is no longer valid.');
-    }
-
-    final batch = _firestore.batch();
-
-    // 1. Promote new admin
-    final newAdminRef = _firestore.collection('users').doc(newAdminUid);
-    batch.update(newAdminRef, {'role': 'Admin'});
-
-    // 2. Demote old admin to Member
-    final oldAdminRef = _firestore.collection('users').doc(oldAdminUid);
-    batch.update(oldAdminRef, {'role': 'Member'});
-
-    // 3. Delete transfer document
     final transferRef = _firestore.collection('app_config').doc('admin_transfer');
-    batch.delete(transferRef);
+    final newAdminRef = _firestore.collection('users').doc(newAdminUid);
+    final oldAdminRef = _firestore.collection('users').doc(oldAdminUid);
 
-    await batch.commit();
+    await runWriteTransaction<void>(_firestore, (tx, w) async {
+      // 0. Verify the transfer request still exists (read inside the transaction)
+      final transferDoc = await tx.get(transferRef);
+      if (!transferDoc.exists) {
+        throw const SafeSaveException('This transfer request is no longer valid or was cancelled by the owner.');
+      }
+      final data = transferDoc.data() ?? {};
+      if (data['toUid'] != newAdminUid || data['fromUid'] != oldAdminUid) {
+        throw const SafeSaveException('This transfer request is no longer valid.');
+      }
+
+      w.update(newAdminRef, {'role': 'Admin'}); // 1. Promote new admin
+      w.update(oldAdminRef, {'role': 'Member'}); // 2. Demote old admin to Member
+      w.delete(transferRef); // 3. Delete the transfer document
+    });
 
     _usernameCache.remove(newAdminUid);
     _usernameCache.remove(oldAdminUid);

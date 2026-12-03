@@ -17,6 +17,10 @@ class AppLimits {
   static const double memoryImageMaxSize = 1920; // px, width and height
   static const int memoryImageQuality = 88;
 
+  /// Viewed photos stay on the device this long, at most this many (D13, T05).
+  static const Duration photoCacheStalePeriod = Duration(days: 30);
+  static const int photoCacheMaxFiles = 200;
+
   // ---------- Permissions (D5, D6) ----------
   /// Members can edit/delete their own receipts and collections for this long.
   static const int editWindowMinutes = 5;

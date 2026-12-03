@@ -7,6 +7,7 @@ import 'package:mv_app/core/providers/current_user_provider.dart';
 import 'package:mv_app/core/services/safe_save.dart';
 import 'package:mv_app/core/widgets/async_action_button.dart';
 import 'package:mv_app/core/widgets/budget_summary_card.dart';
+import 'package:mv_app/core/widgets/online_only.dart';
 import 'package:mv_app/features/finance/utils/budget.dart';
 import 'package:mv_app/features/finance/models/festival_model.dart';
 import 'package:mv_app/features/finance/models/festival_bill_model.dart';
@@ -505,9 +506,11 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                           child: Text('View log'),
                         ),
                         if (canDelete)
-                          const PopupMenuItem(
+                          PopupMenuItem(
                             value: 'delete',
-                            child: Text('Delete', style: TextStyle(color: Colors.red)),
+                            // Needs internet (T05); "View log" works offline.
+                            enabled: !isOfflineOf(context),
+                            child: const Text('Delete', style: TextStyle(color: Colors.red)),
                           ),
                       ],
                     );
@@ -596,7 +599,7 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                   Builder(
                     builder: (context) {
                       if (user.isAdmin) {
-                        return PopupMenuButton<String>(
+                        return OnlineOnly(child: PopupMenuButton<String>(
                           icon: const Icon(Icons.settings),
                           onSelected: (val) {
                             if (val == 'rename') {
@@ -615,7 +618,7 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                               child: Text('Delete Festival', style: TextStyle(color: Colors.red)),
                             ),
                           ],
-                        );
+                        ));
                       }
                       return const SizedBox.shrink();
                     }
@@ -681,7 +684,7 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                           }
                           return Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 6.0),
-                            child: Row(
+                            child: OnlineOnly(child: Row(
                               children: [
                                 Expanded(
                                   child: ElevatedButton.icon(
@@ -708,7 +711,7 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                                   ),
                                 ),
                               ],
-                            ),
+                            )),
                           );
                         },
                       ),

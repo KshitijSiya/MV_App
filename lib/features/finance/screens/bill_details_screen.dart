@@ -6,6 +6,8 @@ import 'package:provider/provider.dart';
 import 'package:mv_app/core/providers/current_user_provider.dart';
 import 'package:mv_app/core/services/safe_save.dart';
 import 'package:mv_app/core/widgets/async_action_button.dart';
+import 'package:mv_app/core/widgets/app_network_image.dart';
+import 'package:mv_app/core/widgets/online_only.dart';
 import 'package:mv_app/features/finance/models/festival_bill_model.dart';
 import 'package:mv_app/features/finance/screens/edit_bill_screen.dart';
 import 'package:mv_app/features/finance/screens/entry_log_screen.dart';
@@ -175,6 +177,8 @@ class BillDetailsScreen extends StatelessWidget {
               currentUserUid: currentUid,
               currentUserRole: role,
             );
+            // Edit / delete need internet; "View Log" works offline (T05).
+            final offline = isOfflineOf(context);
 
             return Scaffold(
               appBar: AppBar(
@@ -187,18 +191,20 @@ class BillDetailsScreen extends StatelessWidget {
                       
                       if (canEdit) {
                         items.add(
-                          const PopupMenuItem(
+                          PopupMenuItem(
                             value: 'edit',
-                            child: Text('Edit'),
+                            enabled: !offline,
+                            child: Text(offline ? 'Edit (needs internet)' : 'Edit'),
                           ),
                         );
                       }
                       
                       if (canDelete) {
                         items.add(
-                          const PopupMenuItem(
+                          PopupMenuItem(
                             value: 'delete',
-                            child: Text('Delete'),
+                            enabled: !offline,
+                            child: Text(offline ? 'Delete (needs internet)' : 'Delete'),
                           ),
                         );
                       }
@@ -310,7 +316,7 @@ class BillDetailsScreen extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            ElevatedButton.icon(
+                            OnlineOnly(child: ElevatedButton.icon(
                               onPressed: () => _showSettleConfirmDialog(context, currentBill),
                               icon: const Icon(Icons.done_all, size: 16),
                               label: const Text('Mark Paid'),
@@ -320,7 +326,7 @@ class BillDetailsScreen extends StatelessWidget {
                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                                 textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
                               ),
-                            ),
+                            )),
                           ],
                         ),
                       ),
@@ -375,46 +381,7 @@ class BillDetailsScreen extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
           child: Hero(
             tag: 'receipt_image',
-            child: Image.network(
-              displayUrl,
-              fit: BoxFit.cover,
-              width: double.infinity,
-              loadingBuilder: (context, child, loadingProgress) {
-                if (loadingProgress == null) return child;
-                return Container(
-                  height: 200,
-                  alignment: Alignment.center,
-                  child: CircularProgressIndicator(
-                    value: loadingProgress.expectedTotalBytes != null
-                        ? loadingProgress.cumulativeBytesLoaded /
-                            loadingProgress.expectedTotalBytes!
-                        : null,
-                  ),
-                );
-              },
-              errorBuilder: (context, error, stackTrace) {
-                return Container(
-                  height: 200,
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: Colors.grey[200],
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.error_outline,
-                        color: Colors.red[700],
-                        size: 40,
-                      ),
-                      const SizedBox(height: 8),
-                      const Text('Could not load image'),
-                    ],
-                  ),
-                );
-              },
-            ),
+            child: AppNetworkImage(displayUrl, width: double.infinity),
           ),
         ),
       );
@@ -458,7 +425,7 @@ class FullscreenImageScreen extends StatelessWidget {
           boundaryMargin: const EdgeInsets.all(20),
           minScale: 0.5,
           maxScale: 4.0,
-          child: Image.network(
+          child: AppNetworkImage(
             imageUrl,
             fit: BoxFit.contain,
             width: double.infinity,

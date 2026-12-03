@@ -3,6 +3,7 @@ import 'package:mv_app/core/providers/current_user_provider.dart';
 import 'package:mv_app/core/services/safe_save.dart';
 import 'package:mv_app/core/widgets/async_action_button.dart';
 import 'package:mv_app/core/widgets/vendor_tile.dart';
+import 'package:mv_app/core/widgets/online_only.dart';
 import 'package:mv_app/features/finance/services/permission_service.dart';
 import 'package:mv_app/features/hub/models/vendor_model.dart';
 import 'package:mv_app/features/hub/services/hub_service.dart';
@@ -103,10 +104,10 @@ class _GlobalVendorsScreenState extends State<GlobalVendorsScreen> {
       ),
       // Hidden until the role has loaded, and for Viewers (CONVENTIONS §7).
       floatingActionButton: user.canWrite
-          ? FloatingActionButton(
+          ? OnlineOnly(child: FloatingActionButton(
               onPressed: () => showAddVendorDialog(context),
               child: const Icon(Icons.add),
-            )
+            ))
           : null,
     );
   }

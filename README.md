@@ -17,7 +17,7 @@ This project was started to solve the recurring challenges faced by the society'
     * Simple checklists for smaller festivals.
 * **👥 Role-Based Access Control**: An admin system with `Editor` and `Viewer` roles to control who can add or modify data.
 * **🗂️ Data & Document Hub**: A central place to store vendor contact information and important documents.
-* **🌐 Offline Support**: The app is designed to work seamlessly even without an internet connection, syncing data automatically when it reconnects.
+* **🌐 Works offline for viewing:** recently loaded data and viewed receipt photos stay available without internet. Adding or editing needs a connection, so nothing is ever saved twice.
 * **📜 Audit Trail**: A complete history of who made what changes and when for full transparency.
 
 ## 🛠️ Technology Stack

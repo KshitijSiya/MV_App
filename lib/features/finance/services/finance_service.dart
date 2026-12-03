@@ -47,7 +47,7 @@ class FinanceService {
       iconName: iconName,
       isPinned: false,
     );
-    await docRef.set(festival.toCreateMap());
+    await commitWrites(_firestore, (w) => w.set(docRef, festival.toCreateMap()));
   }
 
   Future<void> updateFestival({
@@ -59,55 +59,54 @@ class FinanceService {
     if (iconName != null) {
       data['iconName'] = iconName;
     }
-    await _firestore
-        .collection('festivals')
-        .doc(festivalId)
-        .update(data);
+    await commitWrites(_firestore, (w) => w.update(_firestore.collection('festivals').doc(festivalId), data));
   }
 
   Future<void> togglePinFestival({
     required String festivalId,
     required bool isPinned,
   }) async {
-    final batch = _firestore.batch();
-    
+    // Queries can't run inside a transaction: read the pinned list from the
+    // server first, then write everything in one transaction (T05).
+    final List<DocumentReference<Map<String, dynamic>>> toUnpin = [];
     if (isPinned) {
-      // Unpin any other currently pinned festivals
       final currentlyPinned = await _firestore
           .collection('festivals')
           .where('isPinned', isEqualTo: true)
-          .get();
+          .get(const GetOptions(source: Source.server));
       for (var doc in currentlyPinned.docs) {
-        if (doc.id != festivalId) {
-          batch.update(doc.reference, {'isPinned': false});
-        }
+        if (doc.id != festivalId) toUnpin.add(doc.reference);
       }
     }
 
     final targetRef = _firestore.collection('festivals').doc(festivalId);
-    batch.update(targetRef, {'isPinned': isPinned});
-
-    await batch.commit();
+    await commitWrites(_firestore, (w) {
+      for (final ref in toUnpin) {
+        w.update(ref, {'isPinned': false});
+      }
+      w.update(targetRef, {'isPinned': isPinned});
+    });
   }
 
   Future<void> deleteFestival({
     required String festivalId,
   }) async {
     final festRef = _firestore.collection('festivals').doc(festivalId);
-    final billsSnapshot = await festRef.collection('bills').where('isDeleted', isEqualTo: false).get();
-    final fundsSnapshot = await festRef.collection('funds').where('isDeleted', isEqualTo: false).get();
+    // Server reads first (queries can't run inside a transaction), then one
+    // transaction for all the writes (T05).
+    const server = GetOptions(source: Source.server);
+    final billsSnapshot = await festRef.collection('bills').where('isDeleted', isEqualTo: false).get(server);
+    final fundsSnapshot = await festRef.collection('funds').where('isDeleted', isEqualTo: false).get(server);
 
-    WriteBatch batch = _firestore.batch();
-    batch.update(festRef, {'isDeleted': true});
-
-    for (var doc in billsSnapshot.docs) {
-      batch.update(doc.reference, {'isDeleted': true});
-    }
-    for (var doc in fundsSnapshot.docs) {
-      batch.update(doc.reference, {'isDeleted': true});
-    }
-
-    await batch.commit();
+    await commitWrites(_firestore, (w) {
+      w.update(festRef, {'isDeleted': true});
+      for (var doc in billsSnapshot.docs) {
+        w.update(doc.reference, {'isDeleted': true});
+      }
+      for (var doc in fundsSnapshot.docs) {
+        w.update(doc.reference, {'isDeleted': true});
+      }
+    });
   }
   // --- End of Festival Methods ---
 
@@ -192,9 +191,9 @@ class FinanceService {
   }
 
   // ---------------------------------------------------------------------------
-  // Receipts and collections. Every money change is ONE batch: the change, its
-  // log entry and festivals/{id}.lastActivityAt (CONVENTIONS §4, D26). The
-  // queue* methods take a FirestoreWriter so T05 can run them in a transaction.
+  // Receipts and collections. Every money change is ONE transaction: the
+  // change, its log entry and festivals/{id}.lastActivityAt (CONVENTIONS §4,
+  // D26). Transactions are never queued offline (T05, D12).
   // ---------------------------------------------------------------------------
 
   DocumentReference<Map<String, dynamic>> _billRef(String festivalId, String billId) =>
@@ -223,7 +222,7 @@ class FinanceService {
     required String username,
   }) async {
     late String id;
-    await commitBatch(_firestore, (w) {
+    await commitWrites(_firestore, (w) {
       id = queueAddFestivalBill(w, festivalId: festivalId, bill: bill, username: username);
     });
     return id;
@@ -248,7 +247,7 @@ class FinanceService {
     required String editedBy,
     required String editedByUsername,
   }) =>
-      commitBatch(_firestore, (w) => queueUpdateFestivalBill(w,
+      commitWrites(_firestore, (w) => queueUpdateFestivalBill(w,
           festivalId: festivalId, bill: bill, editedBy: editedBy, editedByUsername: editedByUsername));
 
   void queueDeleteFestivalBill(
@@ -274,7 +273,7 @@ class FinanceService {
     required String deletedBy,
     required String deletedByUsername,
   }) =>
-      commitBatch(_firestore, (w) => queueDeleteFestivalBill(w,
+      commitWrites(_firestore, (w) => queueDeleteFestivalBill(w,
           festivalId: festivalId, billId: billId, deletedBy: deletedBy, deletedByUsername: deletedByUsername));
 
   /// Mark a festival bill's reimbursement as settled / paid from fund
@@ -301,7 +300,7 @@ class FinanceService {
     required String settledBy,
     required String settledByUsername,
   }) =>
-      commitBatch(_firestore, (w) => queueMarkFestivalBillReimbursed(w,
+      commitWrites(_firestore, (w) => queueMarkFestivalBillReimbursed(w,
           festivalId: festivalId, billId: billId, settledBy: settledBy, settledByUsername: settledByUsername));
 
   /// Stream a single festival bill for live updates
@@ -347,7 +346,7 @@ class FinanceService {
     required String restoredBy,
     required String restoredByUsername,
   }) =>
-      commitBatch(_firestore, (w) => queueRestoreFestivalBill(w,
+      commitWrites(_firestore, (w) => queueRestoreFestivalBill(w,
           festivalId: festivalId, billId: billId, restoredBy: restoredBy, restoredByUsername: restoredByUsername));
 
   /// Permanently delete a festival bill from Firestore
@@ -361,7 +360,7 @@ class FinanceService {
         .collection('bills')
         .doc(billId);
 
-    await docRef.delete();
+    await commitWrites(_firestore, (w) => w.delete(docRef));
   }
 
   /// Stream of all soft-deleted bills across all festivals (index-free)
@@ -417,7 +416,7 @@ class FinanceService {
     required String username,
   }) async {
     late String id;
-    await commitBatch(_firestore, (w) {
+    await commitWrites(_firestore, (w) {
       id = queueAddFestivalFund(w, festivalId: festivalId, fund: fund, username: username);
     });
     return id;
@@ -446,7 +445,7 @@ class FinanceService {
     required String deletedBy,
     required String deletedByUsername,
   }) =>
-      commitBatch(_firestore, (w) => queueDeleteFestivalFund(w,
+      commitWrites(_firestore, (w) => queueDeleteFestivalFund(w,
           festivalId: festivalId, fundId: fundId, deletedBy: deletedBy, deletedByUsername: deletedByUsername));
 
   /// Restore a soft-deleted collection (used by Trash in T09).
@@ -475,6 +474,6 @@ class FinanceService {
     required String restoredBy,
     required String restoredByUsername,
   }) =>
-      commitBatch(_firestore, (w) => queueRestoreFestivalFund(w,
+      commitWrites(_firestore, (w) => queueRestoreFestivalFund(w,
           festivalId: festivalId, fundId: fundId, restoredBy: restoredBy, restoredByUsername: restoredByUsername));
 }

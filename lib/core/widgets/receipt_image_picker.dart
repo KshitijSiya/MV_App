@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mv_app/core/constants/app_limits.dart';
+import 'package:mv_app/core/widgets/app_network_image.dart';
 import 'package:mv_app/features/finance/services/storage_service.dart';
 
 /// Compression settings for a picked photo (CONVENTIONS §1).
@@ -148,10 +149,9 @@ class ReceiptImagePicker extends StatelessWidget {
         children: [
           const Text('Current Image:'),
           const SizedBox(height: 8),
-          Image.network(
+          AppNetworkImage(
             StorageService.getOptimizedImageUrl(existingUrl!, maxWidth: 800),
             height: 200,
-            fit: BoxFit.cover,
           ),
           TextButton(
             onPressed: onRemoved,

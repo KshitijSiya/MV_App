@@ -10,7 +10,7 @@ Some rules depend on shared code that a later task builds. Those are marked *(fr
 - **Receipts:** max 1280 × 1280 px, JPEG quality 80. **Memories:** max 1920 × 1920 px, quality 88.
 - **Limit: 2 MB after compression, checked right after picking**, before the user fills in anything else. Message: *"Photo is too large (over 2 MB). Please pick a smaller one."*
 - One shared picker widget handles camera/gallery, compression, the size check, preview and removing a photo. *(from T03: `lib/core/widgets/receipt_image_picker.dart`: `pickPhoto()` with an `ImagePreset`, and the `ReceiptImagePicker` widget)*
-- Show Cloudinary photos only through the shared cached image widget (`cached_network_image`; kept 30 days, at most 200 files). Ask Cloudinary for a sized version with `StorageService.getOptimizedImageUrl`. *(from T05)*
+- Show Cloudinary photos only through the shared cached image widget, `AppNetworkImage` (`lib/core/widgets/app_network_image.dart`; `cached_network_image`, kept 30 days, at most 200 files). Ask Cloudinary for a sized version with `StorageService.getOptimizedImageUrl`. *(from T05)*
 - Never upload originals. Never upload the same photo twice for one save.
 - Photos are uploaded to Cloudinary **before** the Firestore save, as a **separate step** with `runSafeUpload` (its own longer timeout, `AppLimits.uploadTimeout`). The Firestore save starts only after the upload succeeded, so a slow upload can never time out a save that then completes in the background. If the save then fails, the leftover photo is accepted (it can't be deleted on the free plan; see FUTURE).
 - The app never deletes Cloudinary photos.
@@ -18,7 +18,7 @@ Some rules depend on shared code that a later task builds. Those are marked *(fr
 ## 2. Saving data (the safe-save helper) *(from T03; online-only from T05)*
 Every create, update or delete goes through `runSafeSave` in `lib/core/services/safe_save.dart`. It:
 1. **Checks the server is reachable** (a server-only read with a short timeout). If not, it stops immediately with *"No internet. Connect and try again."* and nothing is queued.
-2. **Writes inside a Firestore transaction.** Transactions fail when offline instead of queuing, so a failed save never uploads hours later and causes duplicates.
+2. **Writes inside a Firestore transaction.** Transactions fail when offline instead of queuing, so a failed save never uploads hours later and causes duplicates. Services use `commitWrites` / `runWriteTransaction`; a save with no service method can use `runSafeTransaction(context, (tx) async {...})`.
 3. **Times out after 15 s.**
 4. **Always clears the loading state** in `finally`.
 5. **Shows a plain message**, never raw error codes:
@@ -36,7 +36,8 @@ Also:
 - **View offline, edit online.** Firestore's on-device cache stays on (Android by default; turned on for web in T05).
 - While offline:
   - a banner shows *"Offline — showing saved data. Adding and editing need internet."*
-  - all add, edit and delete buttons are disabled
+  - all add, edit and delete buttons are disabled: wrap the control in `OnlineOnly` (`lib/core/widgets/online_only.dart`), or use `enabled: !isOfflineOf(context)` for a menu item
+  - the online state comes from `ConnectivityProvider` (`lib/core/providers/connectivity_provider.dart`)
 - No "download for offline" feature, and no offline write queue (see DECISIONS).
 
 ## 4. Logs (accountability)
@@ -68,7 +69,7 @@ Also:
 
 ## 6. Time
 - Every stored time comes from the server: `createdAt`, `updatedAt`, `deletedAt`, `lockedAt`, `lastActivityAt`, log times. Use `FieldValue.serverTimestamp()`. *(from T04)*
-- Build multi-document writes with the helpers in `lib/core/services/firestore_writer.dart` (`commitBatch`, `queueLog`, `queueFestivalActivity`). Every change inside a festival also writes `lastActivityAt` in the same batch.
+- Build writes with the helpers in `lib/core/services/firestore_writer.dart` (`commitWrites` / `runWriteTransaction`, `queueLog`, `queueFestivalActivity`). These run a **transaction**; never use a plain `set`/`update`/`add`/`delete` or a `WriteBatch` for an app save (they queue offline). Every change inside a festival also writes `lastActivityAt` in the same transaction.
 - When reading, models must handle a pending server timestamp (null for a moment after writing). Use the estimated value, or fall back to now.
 - User-chosen dates (receipt date, collection date) are normal dates the person picks. These can't be in the future.
 
@@ -115,7 +116,8 @@ Check `lib/core` first. Shared pieces:
 - `budget_summary_card` + `computeBudget` (`lib/features/finance/utils/budget.dart`)
 - `vendor_tile` (+ `showAddVendorDialog` in `lib/features/hub/widgets/add_vendor_dialog.dart`)
 - `date_picker_field`
-- `safe_save` (`runSafeSave`, `runSafeUpload`, `SafeSaveException`, `FestivalLockedException`)
+- `safe_save` (`runSafeSave`, `runSafeTransaction`, `runSafeUpload`, `isServerReachable`, `SafeSaveException`, `FestivalLockedException`)
+- `online_only` (`OnlineOnly`, `isOfflineOf`), `offline_banner`, `app_network_image`, `connectivity_provider`
 - `async_action_button`
 - `current_user_provider`
 - `app_limits`

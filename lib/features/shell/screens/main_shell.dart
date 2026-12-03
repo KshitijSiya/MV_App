@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:mv_app/core/providers/current_user_provider.dart';
 import 'package:mv_app/core/services/safe_save.dart';
+import 'package:mv_app/core/widgets/online_only.dart';
 import 'package:mv_app/features/finance/screens/dashboard_screen.dart';
 import 'package:mv_app/features/auth/services/user_service.dart';
 
@@ -41,7 +42,7 @@ class _MainShellState extends State<MainShell> {
                 'If you accept, you will become the sole Admin and gain full control over society finances, user roles, and settings.',
               ),
               actions: [
-                TextButton(
+                OnlineOnly(child: TextButton(
                   onPressed: () async {
                     Navigator.pop(ctx);
                     _isPrompting = false;
@@ -49,8 +50,8 @@ class _MainShellState extends State<MainShell> {
                     await runSafeSave(context, () => _userService.declineAdminTransfer());
                   },
                   child: const Text('Decline', style: TextStyle(color: Colors.grey)),
-                ),
-                FilledButton(
+                )),
+                OnlineOnly(child: FilledButton(
                   style: FilledButton.styleFrom(backgroundColor: Colors.amber.shade800),
                   onPressed: () async {
                     Navigator.pop(ctx);
@@ -67,7 +68,7 @@ class _MainShellState extends State<MainShell> {
                     );
                   },
                   child: const Text('Accept & Become Admin'),
-                ),
+                )),
               ],
             );
           },

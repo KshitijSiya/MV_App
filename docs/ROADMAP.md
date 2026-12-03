@@ -6,7 +6,7 @@ Each session ticks its row, fills in the date, and adds any console or laptop ac
 | Task | Title | Depends on | Branch | Status | Done on |
 |---|---|---|---|---|---|
 | T00 | Planning docs (this folder, CLAUDE.md) | — | `task/t00-docs` | ✅ | 2026-12-03 |
-| T01 | [Backup & restore scripts](tasks/T01-backup-scripts.md) | T00 | `task/t01-backup` | ☐ | |
+| T01 | [Backup & restore scripts](tasks/T01-backup-scripts.md) | T00 | `task/t01-backup` | ✅ | 2026-12-03 |
 | T02 | [Remove unused code](tasks/T02-remove-unused-code.md) | T01 | `task/t02-cleanup` | ☐ | |
 | T03 | [Shared building blocks](tasks/T03-shared-building-blocks.md) | T02 | `task/t03-building-blocks` | ☐ | |
 | T04 | [Server time & atomic logs](tasks/T04-server-time-and-logs.md) | T03 | `task/t04-time-logs` | ☐ | |
@@ -63,3 +63,4 @@ Each session adds a line here when the owner does something outside the code (Fi
 | Date | Task | Action |
 |---|---|---|
 | 2026-12 | (review) | Deleted the 4 old v2 composite indexes; kept `bills` collection-group (isDeleted, year). |
+| 2026-12-03 | T01 | Scripts built and round-trip tested on the Firestore emulator. **Owner to do:** generate the service-account key (kept outside the repo), run the first `npm run backup`, check counts against the console, dry-run restore it, and copy the folder to private Drive. Replace this line with the date once done. |

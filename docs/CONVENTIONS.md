@@ -150,7 +150,7 @@ If something is needed in two places, move it into `lib/core` instead of copying
   - backup files
   - `.env` files
   - any personal data: emails, phone numbers, user IDs, real names in examples
-- Backups are kept **outside the repo** (a private folder or Google Drive).
+- Backups are kept **outside git**: the git-ignored `backups/` folder on the laptop, copied to a private Google Drive folder. The service-account key lives outside the repo folder (`tools/backup` refuses one inside it).
 - The Firebase web config and Cloudinary cloud name / unsigned preset are public by design. Security comes from the rules.
 
 ## 15. UI text

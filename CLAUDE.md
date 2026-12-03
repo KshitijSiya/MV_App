@@ -37,6 +37,7 @@ The app ships as an Android APK (shared over WhatsApp) and a website (`mvmm-app.
 - `lib/features/admin/`: Admin Management (Users tab, Trash tab).
 - `lib/features/more/`: profile and settings, theme provider.
 - `tools/`: scripts that run on a laptop (backup, restore, backfills, rules tests). Added from T01.
+  - `tools/backup/` (see its README): set `$env:MV_SA_KEY` to the key path, then `npm install`, `npm run backup`, `npm run restore -- <folder>` (dry run; `--collection <path> [--recursive]`, `--confirm` to write).
 - `docs/`: everything below.
 
 ## Read before working

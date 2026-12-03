@@ -19,6 +19,7 @@ import 'package:mv_app/core/utils/file_saver.dart' as saver;
 import 'package:mv_app/features/more/screens/profile_screen.dart';
 import 'package:mv_app/features/finance/screens/festival_hub_screen.dart';
 import 'package:mv_app/core/utils/loading_messages.dart';
+import 'package:mv_app/core/widgets/online_only.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -997,7 +998,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               Builder(
                                 builder: (context) {
                                   if (user.isAdmin) {
-                                    return PopupMenuButton<String>(
+                                    return OnlineOnly(child: PopupMenuButton<String>(
                                       onSelected: (val) {
                                         if (val == 'edit') {
                                           _showEditFestivalDialog(festival);
@@ -1045,7 +1046,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                           ),
                                         ),
                                       ],
-                                    );
+                                    ));
                                   }
                                   return const Icon(Icons.chevron_right);
                                 },
@@ -1081,8 +1082,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 final festivals = festSnapshot.data ?? [];
                 final showClone = _selectedYear >= AppLimits.firstYear;
 
-                return Row(
+                return OnlineOnly(child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     if (showClone) ...[
                       FloatingActionButton.small(
@@ -1100,7 +1102,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       child: const Icon(Icons.add),
                     ),
                   ],
-                );
+                ));
               }
             );
           }

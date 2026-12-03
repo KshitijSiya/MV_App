@@ -30,6 +30,7 @@ class CurrentUserProvider extends ChangeNotifier {
   String _role = 'Viewer';
   DateTime? _createdAt;
   bool _isLoaded = false;
+  bool? _isFromCache;
 
   /// Signed-in user's uid, or null when signed out.
   String? get uid => _uid;
@@ -50,6 +51,11 @@ class CurrentUserProvider extends ChangeNotifier {
   bool get isMember => _isLoaded && _role == 'Member';
   bool get isViewer => !_isLoaded || _role == 'Viewer';
 
+  /// Whether the latest snapshot of the user doc came from the device cache
+  /// (no server connection), or null when signed out / not loaded yet.
+  /// [ConnectivityProvider] uses it to spot "network, but no server" (T05).
+  bool? get isFromCache => _isFromCache;
+
   /// Member or Admin, and the role has loaded.
   bool get canWrite => isAdmin || isMember;
 
@@ -64,10 +70,19 @@ class CurrentUserProvider extends ChangeNotifier {
     _role = 'Viewer';
     _createdAt = null;
     _isLoaded = false;
+    _isFromCache = null;
 
     if (user != null) {
-      _userSub = _firestore.collection('users').doc(user.uid).snapshots().listen(
+      // includeMetadataChanges: also hear when the doc switches between cache
+      // and server (costs no extra reads). This is the app's one always-open
+      // listener, so it doubles as the "server reachable?" signal (T05).
+      _userSub = _firestore
+          .collection('users')
+          .doc(user.uid)
+          .snapshots(includeMetadataChanges: true)
+          .listen(
         (snap) {
+          _isFromCache = snap.metadata.isFromCache;
           final data = snap.data();
           _username = (data?['username'] as String?) ?? '';
           _email = (data?['email'] as String?) ?? user.email ?? '';

@@ -1,6 +1,7 @@
 // lib/core/widgets/vendor_tile.dart
 
 import 'package:flutter/material.dart';
+import 'package:mv_app/core/widgets/online_only.dart';
 import 'package:mv_app/features/hub/models/vendor_model.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -92,7 +93,7 @@ class VendorTile extends StatelessWidget {
               onPressed: () => _launch('https://wa.me/91${vendor.phone}'),
             ),
             if (canDelete && onDelete != null)
-              PopupMenuButton<String>(
+              OnlineOnly(child: PopupMenuButton<String>(
                 onSelected: (val) {
                   if (val == 'delete') onDelete!();
                 },
@@ -102,7 +103,7 @@ class VendorTile extends StatelessWidget {
                     child: Text('Delete Vendor', style: TextStyle(color: Colors.red)),
                   ),
                 ],
-              ),
+              )),
           ],
         ),
         onTap: () => _showDetails(context),

@@ -1,10 +1,11 @@
 // lib/core/services/firestore_writer.dart
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:mv_app/core/constants/app_limits.dart';
 
-/// Something that queues writes: a [WriteBatch] today, a [Transaction] from
-/// T05. Services build their writes against this, so the same code works in
-/// both (CONVENTIONS §2, §4).
+/// Something that queues writes: a [Transaction] for every app save (T05), or
+/// a [WriteBatch] for laptop-style bulk jobs. Services build their writes
+/// against this, so the same code works in both (CONVENTIONS §2, §4).
 abstract class FirestoreWriter {
   void set(DocumentReference<Map<String, dynamic>> ref, Map<String, dynamic> data);
   void update(DocumentReference<Map<String, dynamic>> ref, Map<String, dynamic> data);
@@ -41,13 +42,25 @@ class TransactionWriter implements FirestoreWriter {
   void delete(DocumentReference<Map<String, dynamic>> ref) => transaction.delete(ref);
 }
 
-/// Runs [build] against one batch and commits it: every write in it happens,
-/// or none does.
-Future<void> commitBatch(FirebaseFirestore firestore, void Function(FirestoreWriter w) build) async {
-  final batch = firestore.batch();
-  build(BatchWriter(batch));
-  await batch.commit();
-}
+/// Runs [build] inside ONE Firestore transaction and commits it: every write
+/// in it happens, or none does.
+///
+/// Transactions are never queued offline: they reach the server or fail
+/// (D12, CONVENTIONS §2). Use this for every app write, never a plain
+/// `set`/`update`/`delete` or a batch.
+Future<void> commitWrites(FirebaseFirestore firestore, void Function(FirestoreWriter w) build) =>
+    runWriteTransaction<void>(firestore, (tx, w) async => build(w));
+
+/// Like [commitWrites], for saves that must read first (for example a
+/// "still exists?" check). Reads go through [tx] (`tx.get`) BEFORE any write.
+Future<T> runWriteTransaction<T>(
+  FirebaseFirestore firestore,
+  Future<T> Function(Transaction tx, FirestoreWriter w) action,
+) =>
+    firestore.runTransaction<T>(
+      (tx) => action(tx, TransactionWriter(tx)),
+      timeout: AppLimits.saveTimeout,
+    );
 
 /// Queues an audit-log entry under [parent] (`<parent>/logs/{autoId}`), with a
 /// server timestamp (CONVENTIONS §4).

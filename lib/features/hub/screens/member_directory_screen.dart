@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import 'package:mv_app/core/constants/app_limits.dart';
 import 'package:mv_app/core/providers/current_user_provider.dart';
 import 'package:mv_app/core/services/safe_save.dart';
+import 'package:mv_app/core/widgets/online_only.dart';
 import 'package:mv_app/features/auth/services/user_service.dart';
 import 'package:mv_app/features/auth/models/user_model.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -509,7 +510,7 @@ class _MemberDirectoryScreenState extends State<MemberDirectoryScreen> {
                                 onPressed: () => _launchUrl('https://wa.me/91${member.phone}'),
                               ),
                               if (isAdmin)
-                                PopupMenuButton<String>(
+                                OnlineOnly(child: PopupMenuButton<String>(
                                   onSelected: (val) {
                                     if (val == 'edit') {
                                       _showAddEditMemberDialog(
@@ -524,7 +525,7 @@ class _MemberDirectoryScreenState extends State<MemberDirectoryScreen> {
                                     PopupMenuItem(value: 'edit', child: Text('Edit')),
                                     PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: Colors.red))),
                                   ],
-                                ),
+                                )),
                             ],
                           ),
                         ],
@@ -536,11 +537,11 @@ class _MemberDirectoryScreenState extends State<MemberDirectoryScreen> {
             },
           ),
           floatingActionButton: isAdmin
-              ? FloatingActionButton(
+              ? OnlineOnly(child: FloatingActionButton(
                   onPressed: () => _showAddEditMemberDialog(currentList: []),
                   tooltip: 'Add Member',
                   child: const Icon(Icons.person_add),
-                )
+                ))
               : null,
         );
       },

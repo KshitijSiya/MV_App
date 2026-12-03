@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:mv_app/core/providers/current_user_provider.dart';
 import 'package:mv_app/core/services/safe_save.dart';
+import 'package:mv_app/core/widgets/online_only.dart';
 import 'package:mv_app/features/auth/models/user_model.dart';
 import 'package:mv_app/features/auth/services/user_service.dart';
 import 'package:mv_app/features/finance/models/festival_bill_model.dart';
@@ -359,7 +360,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with SingleTickerPr
                           ),
                         ),
                       ),
-                      TextButton(
+                      OnlineOnly(child: TextButton(
                         style: TextButton.styleFrom(
                           visualDensity: VisualDensity.compact,
                           padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -370,7 +371,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with SingleTickerPr
                           successMessage: 'Ownership transfer cancelled.',
                         ),
                         child: const Text('Cancel', style: TextStyle(color: Colors.redAccent)),
-                      ),
+                      )),
                     ],
                   ),
                 );
@@ -452,7 +453,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with SingleTickerPr
                                       ),
                                     ),
                                   )
-                                else ...[
+                                else OnlineOnly(child: Row(mainAxisSize: MainAxisSize.min, children: [
                                   if (isMember)
                                     IconButton(
                                       icon: Icon(Icons.workspace_premium_outlined, color: Colors.amber.shade700, size: 22),
@@ -487,7 +488,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with SingleTickerPr
                                       ),
                                     ),
                                   ),
-                                ],
+                                ])),
                               ],
                             ),
                           ),
@@ -606,7 +607,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with SingleTickerPr
                       ),
                     ],
                     const Divider(height: 16),
-                    Row(
+                    OnlineOnly(child: Row(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
                         OutlinedButton.icon(
@@ -631,7 +632,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with SingleTickerPr
                           ),
                         ),
                       ],
-                    ),
+                    )),
                   ],
                 ),
               ),

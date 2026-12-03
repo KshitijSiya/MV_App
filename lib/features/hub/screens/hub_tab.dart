@@ -8,6 +8,8 @@ import 'package:mv_app/core/services/safe_save.dart';
 import 'package:mv_app/core/widgets/async_action_button.dart';
 import 'package:mv_app/core/widgets/receipt_image_picker.dart';
 import 'package:mv_app/core/widgets/vendor_tile.dart';
+import 'package:mv_app/core/widgets/app_network_image.dart';
+import 'package:mv_app/core/widgets/online_only.dart';
 import 'package:mv_app/features/finance/models/festival_model.dart';
 import 'package:mv_app/features/finance/services/permission_service.dart';
 import 'package:mv_app/features/hub/models/todo_group_model.dart';
@@ -216,7 +218,8 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
           currentUserUid: user.uidOrEmpty,
           currentUserRole: user.role,
         );
-        final canCheck = user.canWrite;
+        // Ticking writes too, so it needs internet (T05).
+        final canCheck = user.canWrite && !isOfflineOf(context);
 
         return Card(
           margin: const EdgeInsets.only(bottom: 8),
@@ -244,7 +247,7 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
             ),
             subtitle: Text('${group.completedCount} / ${group.items.length} done'),
             trailing: canManage
-                ? PopupMenuButton<String>(
+                ? OnlineOnly(child: PopupMenuButton<String>(
                     onSelected: (val) {
                       if (val == 'add_item') {
                         _showAddTodoItemDialog(group);
@@ -260,7 +263,7 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
                       const PopupMenuItem(value: 'rename', child: Text('Rename Group')),
                       const PopupMenuItem(value: 'delete', child: Text('Delete Group', style: TextStyle(color: Colors.red))),
                     ],
-                  )
+                  ))
                 : null,
             children: group.items.map((item) {
               return ListTile(
@@ -584,7 +587,7 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
 
                                 if (!canManage) return const SizedBox.shrink();
 
-                                return PopupMenuButton<String>(
+                                return OnlineOnly(child: PopupMenuButton<String>(
                                   onSelected: (val) {
                                     if (val == 'edit') {
                                       _showEditNoteDialog(note);
@@ -597,7 +600,7 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
                                     const PopupMenuItem(value: 'edit', child: Text('Edit')),
                                     const PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: Colors.red))),
                                   ],
-                                );
+                                ));
                               },
                             ),
                             onTap: () => _showNoteDetailSheet(note),
@@ -852,11 +855,11 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
                       }
                       return _isUploadingMemory 
                           ? const SizedBox(height: 24, width: 24, child: CircularProgressIndicator(strokeWidth: 2))
-                          : TextButton.icon(
+                          : OnlineOnly(child: TextButton.icon(
                               onPressed: () => _pickAndUploadMemory(),
                               icon: const Icon(Icons.add_a_photo, size: 18),
                               label: const Text('Add Photo'),
-                            );
+                            ));
                     },
                   ),
                 ],
@@ -887,23 +890,10 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
                               children: [
                                 Stack(
                                   children: [
-                                    Image.network(
+                                    AppNetworkImage(
                                       StorageService.getOptimizedImageUrl(memory.imageUrl, maxWidth: 1024),
-                                      fit: BoxFit.cover,
                                       height: 300,
                                       width: double.infinity,
-                                      loadingBuilder: (context, child, loadingProgress) {
-                                        if (loadingProgress == null) return child;
-                                        return const SizedBox(
-                                          height: 300,
-                                          child: Center(child: CircularProgressIndicator())
-                                        );
-                                      },
-                                      errorBuilder: (_, __, ___) => Container(
-                                        height: 300,
-                                        color: Colors.grey[300],
-                                        child: const Icon(Icons.broken_image, size: 40),
-                                      ),
                                     ),
                                     // Delete button
                                     Positioned(
@@ -921,7 +911,7 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
 
                                           if (!canDelete) return const SizedBox.shrink();
       
-                                          return GestureDetector(
+                                          return OnlineOnly(child: GestureDetector(
                                             onTap: () => _showDeleteConfirmation('Delete this memory photo permanently?',
                                                 () => _hubService.deleteMemory(festivalId: widget.festival.id, memoryId: memory.id)),
                                             child: Container(
@@ -932,7 +922,7 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
                                               ),
                                               child: const Icon(Icons.delete, color: Colors.white, size: 20),
                                             ),
-                                          );
+                                          ));
                                         },
                                       ),
                                     ),
@@ -1086,11 +1076,11 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
           padding: const EdgeInsets.all(12.0),
           child: SizedBox(
             width: double.infinity,
-            child: ElevatedButton.icon(
+            child: OnlineOnly(child: ElevatedButton.icon(
               onPressed: onPressed,
               icon: const Icon(Icons.add),
               label: Text(label),
-            ),
+            )),
           ),
         );
       },

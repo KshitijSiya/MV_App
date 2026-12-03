@@ -24,7 +24,7 @@ festivals/{festivalId}
   startDate, endDate                    # [T06] no longer written; ignored when reading
   nameLower                             # [T08] for "same festival in other years"
   deletedAt, deletedBy                  # [T09]
-  lastActivityAt                        # server time; set at creation and in the same batch as every add/edit/delete/restore
+  lastActivityAt                        # server time; set at creation and in the same transaction as every add/edit/delete/restore
                                         # of receipts, collections, notes, to-dos and memories (not vendors or member contacts)
   isLocked, lockedAt, lockedBy, unlockedAt   # [T10]
 
@@ -69,14 +69,18 @@ Old v2 collections (`bill_categories`, top-level `funds`, `bill_logs`, `shopping
 - Every stored time (`createdAt`, `updatedAt`, `deletedAt`, log `timestamp`, `lastActivityAt`, sign-up times, the admin-transfer `timestamp`) is `FieldValue.serverTimestamp()`. Models read times with `readTime` (`core/utils/firestore_time.dart`): a pending server time shows as "now" until the server value arrives.
   - Exception until T07: to-do **item** `createdAt` inside the `items` array (Firestore can't put server times in arrays).
   - User-chosen dates (`receiptDate`, `dateReceived`) and festival `startDate`/`endDate` stay normal dates.
-- Every money change is **one batch**: the change, its log entry and `festivals/{id}.lastActivityAt` (`FinanceService.queue*` methods + `core/services/firestore_writer.dart`). The `queue*` methods take a `FirestoreWriter`, so T05 can run them in a transaction.
+- Every money change is **one transaction**: the change, its log entry and `festivals/{id}.lastActivityAt` (`FinanceService.queue*` methods + `core/services/firestore_writer.dart`). The `queue*` methods take a `FirestoreWriter`; `commitWrites` runs them in a transaction (T05).
+- **Every app write is a transaction** (from T05): `commitWrites(firestore, (w) {...})` for write-only saves, `runWriteTransaction(firestore, (tx, w) async {...})` when the save reads first (`tx.get` before any write). Queries can't run inside a transaction, so a save that needs a query (pin, delete festival) reads it from the server first. Exceptions: sign-up (Auth + one batch, needs the network anyway) and the theme preference (`ThemeProvider`, harmless and idempotent if it syncs later).
 - Receipt edits write only the changed fields (`toUpdateMap`); `createdAt`/`createdBy` are never rewritten.
 
 ## 2. Screens and who owns what
 | Screen / file | What it does |
 |---|---|
-| `main.dart` | Firebase init (App Check debug provider on mobile only), themes, web frame (max width 600), `UpdateChecker` → `AuthGate`. Registers `ThemeProvider` and `CurrentUserProvider` |
-| `core/providers/current_user_provider.dart` | Follows sign-in; opens **one** listener on `users/{uid}`; exposes uid, username, email, role, createdAt, `isLoaded`, `isAdmin`, `canWrite`. Every screen reads the role from here |
+| `main.dart` | Firebase init (web: Firestore persistence on; App Check debug provider on mobile only), themes, web frame (max width 600), offline banner, `UpdateChecker` → `AuthGate`. Registers `ThemeProvider`, `CurrentUserProvider` and `ConnectivityProvider` |
+| `core/providers/current_user_provider.dart` | Follows sign-in; opens **one** listener on `users/{uid}` (with metadata changes); exposes uid, username, email, role, createdAt, `isLoaded`, `isAdmin`, `canWrite`, `isFromCache`. Every screen reads the role from here |
+| `core/providers/connectivity_provider.dart` | `isOffline` = no network (`connectivity_plus`) OR the user doc has been served from cache for 4 s (network but no server). UI only |
+| `core/widgets/offline_banner.dart`, `online_only.dart` | The offline banner (in `MaterialApp.builder`); `OnlineOnly` greys out a write control with a "Needs internet" tooltip, `isOfflineOf(context)` for menu items |
+| `core/widgets/app_network_image.dart` | `AppNetworkImage`: every Cloudinary photo, through one `CacheManager` (30 days / 200 files) |
 | `core/widgets/update_checker.dart` + `core/services/update_service.dart` | Reads `app_config/settings`; soft or forced update prompt |
 | `features/auth/auth_gate.dart` | Not signed in → Login; signed in but unverified → VerifyEmail; else MainShell |
 | `features/shell/screens/main_shell.dart` | Listens to `app_config/admin_transfer` and shows the accept/decline dialog to the named user; body = Dashboard |
@@ -126,12 +130,14 @@ Dialog with amount, refund switch, received from / refunded to, handled by, **da
 
 ### Admin transfer (exists)
 1. The Admin picks a Member → writes `app_config/admin_transfer`.
-2. The named user sees a dialog in `MainShell`. Accept → one batch: new Admin role, old Admin becomes Member, offer deleted. Decline or cancel → the offer is deleted.
+2. The named user sees a dialog in `MainShell`. Accept → one transaction (reads the offer first): new Admin role, old Admin becomes Member, offer deleted. Decline or cancel → the offer is deleted.
 
-### Offline (v3.9 target, T05)
-- The Firestore device cache shows the last-seen data. The website gets its cache in T05.
-- An offline banner appears, and write buttons are disabled.
-- Photos come from the image cache if viewed before.
+### Offline (from T05, D12, D13)
+- **View offline:** the Firestore device cache shows the last-seen data. Android has it by default; the website turns it on in `main.dart` (`Settings(persistenceEnabled: true)`, IndexedDB). A second browser tab falls back to memory only (Firebase logs a warning; no crash).
+- **Edit online:** `runSafeSave` first reads `app_config/settings` from the server (`isServerReachable`, 5 s). If that fails → "No internet. Connect and try again." and nothing is written. The save itself is a transaction with a 15 s limit; transactions are never queued, so a failed save can't upload later and cause a duplicate.
+- Receipt/memory with a photo: check online → upload to Cloudinary (`runSafeUpload`, "Photo upload failed" on error) → transaction. If the transaction fails after the upload, the leftover photo is accepted (D15).
+- While offline, a banner shows *"Offline — showing saved data. Adding and editing need internet."* and add/edit/delete/settle buttons are greyed out (`OnlineOnly`). Viewing, logs, export and navigation still work.
+- Photos come from the image cache (`AppNetworkImage`) if viewed before; an unseen photo shows a "not available offline" placeholder. On web the browser's own HTTP cache is used.
 
 ## 4. External services
 - **Cloudinary:** unsigned preset `mv_app_preset`, cloud `dfvst2rac`. Upload only; URLs are stored in Firestore. `StorageService.getOptimizedImageUrl` adds `f_auto,q_auto,w_<max>,c_limit`.

@@ -13,10 +13,10 @@ class HubService {
   CollectionReference<Map<String, dynamic>> _festivalSub(String festivalId, String sub) =>
       _firestore.collection('festivals').doc(festivalId).collection(sub);
 
-  /// Writes [build] plus festivals/{id}.lastActivityAt in one batch (D26).
+  /// Writes [build] plus festivals/{id}.lastActivityAt in one transaction (D26).
   /// Vendors and member contacts are global, so they don't use this.
   Future<void> _festivalWrite(String festivalId, void Function(FirestoreWriter w) build) =>
-      commitBatch(_firestore, (w) {
+      commitWrites(_firestore, (w) {
         build(w);
         queueFestivalActivity(w, _firestore, festivalId);
       });
@@ -33,23 +33,15 @@ class HubService {
   }
 
   Future<void> addMemberContact(MemberContactModel member) async {
-    await _firestore
-        .collection('member_contacts')
-        .add(member.toMap());
+    await commitWrites(_firestore, (w) => w.set(_firestore.collection('member_contacts').doc(), member.toMap()));
   }
 
   Future<void> updateMemberContact(String memberId, Map<String, dynamic> data) async {
-    await _firestore
-        .collection('member_contacts')
-        .doc(memberId)
-        .update(data);
+    await commitWrites(_firestore, (w) => w.update(_firestore.collection('member_contacts').doc(memberId), data));
   }
 
   Future<void> deleteMemberContact(String memberId) async {
-    await _firestore
-        .collection('member_contacts')
-        .doc(memberId)
-        .delete();
+    await commitWrites(_firestore, (w) => w.delete(_firestore.collection('member_contacts').doc(memberId)));
   }
 
   // ===== VENDORS (GLOBAL DIRECTORY) =====
@@ -64,23 +56,15 @@ class HubService {
   }
 
   Future<void> addGlobalVendor(VendorModel vendor) async {
-    await _firestore
-        .collection('vendors')
-        .add(vendor.toMap());
+    await commitWrites(_firestore, (w) => w.set(_firestore.collection('vendors').doc(), vendor.toMap()));
   }
 
   Future<void> updateVendor(String vendorId, Map<String, dynamic> data) async {
-    await _firestore
-        .collection('vendors')
-        .doc(vendorId)
-        .update(data);
+    await commitWrites(_firestore, (w) => w.update(_firestore.collection('vendors').doc(vendorId), data));
   }
 
   Future<void> deleteVendor(String vendorId) async {
-    await _firestore
-        .collection('vendors')
-        .doc(vendorId)
-        .delete();
+    await commitWrites(_firestore, (w) => w.delete(_firestore.collection('vendors').doc(vendorId)));
   }
   // ===== NOTES =====
   Stream<List<NoteModel>> getNotesStream(String festivalId) {

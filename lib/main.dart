@@ -1,13 +1,16 @@
 // lib/main.dart
 // --- FULL FILE (Reverted AppBar Color) ---
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart'; // For kIsWeb
 import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:provider/provider.dart';
 
+import 'package:mv_app/core/providers/connectivity_provider.dart';
 import 'package:mv_app/core/providers/current_user_provider.dart';
+import 'package:mv_app/core/widgets/offline_banner.dart';
 import 'package:mv_app/core/widgets/update_checker.dart';
 import 'package:mv_app/features/auth/auth_gate.dart';
 import 'package:mv_app/features/more/providers/theme_provider.dart';
@@ -18,6 +21,19 @@ void main() async {
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
+
+  // Web: keep loaded data on the device so it can be viewed offline (T05,
+  // D12). Android/iOS already do this by default, so their settings are left
+  // alone. Must run before Firestore is first used. If another tab already
+  // holds the cache, the Firebase JS SDK logs a warning and falls back to
+  // memory only; it never crashes.
+  if (kIsWeb) {
+    try {
+      FirebaseFirestore.instance.settings = const Settings(persistenceEnabled: true);
+    } catch (e) {
+      debugPrint('Web offline cache not available: $e');
+    }
+  }
 
   // Only activate App Check on Mobile (Android/iOS) to avoid Web crash
   if (!kIsWeb) {
@@ -64,6 +80,11 @@ class MyApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => ThemeProvider()),
         // The signed-in user's uid, username and role, from one listener (CONVENTIONS §7).
         ChangeNotifierProvider(create: (_) => CurrentUserProvider(), lazy: false),
+        // Online / offline, for the banner and write buttons (T05, CONVENTIONS §3).
+        ChangeNotifierProvider(
+          create: (context) => ConnectivityProvider(context.read<CurrentUserProvider>()),
+          lazy: false,
+        ),
       ],
       child: Consumer<ThemeProvider>(
         builder: (context, themeProvider, _) {
@@ -73,7 +94,9 @@ class MyApp extends StatelessWidget {
             theme: lightTheme,
             darkTheme: darkTheme,
             themeMode: themeProvider.themeMode,
-            builder: (context, child) {
+            builder: (context, outerChild) {
+              // Offline banner above every screen (T05).
+              final child = OfflineBannerFrame(child: outerChild ?? const SizedBox.shrink());
               if (kIsWeb) {
                 final isDark = themeProvider.themeMode == ThemeMode.dark ||
                     (themeProvider.themeMode == ThemeMode.system &&
@@ -93,13 +116,13 @@ class MyApp extends StatelessWidget {
                             vertical: BorderSide(color: borderColor, width: 1),
                           ),
                         ),
-                        child: child ?? const SizedBox.shrink(),
+                        child: child,
                       ),
                     ),
                   ),
                 );
               }
-              return child ?? const SizedBox.shrink();
+              return child;
             },
             home: const UpdateChecker(child: AuthGate()),
           );

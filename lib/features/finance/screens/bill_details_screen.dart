@@ -8,7 +8,7 @@ import 'package:mv_app/core/services/safe_save.dart';
 import 'package:mv_app/core/widgets/async_action_button.dart';
 import 'package:mv_app/features/finance/models/festival_bill_model.dart';
 import 'package:mv_app/features/finance/screens/edit_bill_screen.dart';
-import 'package:mv_app/features/finance/screens/bill_log_screen.dart';
+import 'package:mv_app/features/finance/screens/entry_log_screen.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
 import 'package:mv_app/features/finance/services/permission_service.dart';
 import 'package:mv_app/features/finance/services/storage_service.dart';
@@ -42,10 +42,10 @@ class BillDetailsScreen extends StatelessWidget {
       case 'log':
         Navigator.of(context).push(
           MaterialPageRoute(
-            builder: (context) => BillLogScreen(
+            builder: (context) => EntryLogScreen.receipt(
               festivalId: festivalBill.festivalId,
               billId: festivalBill.id,
-              billTitle: festivalBill.title,
+              title: festivalBill.title,
             ),
           ),
         );

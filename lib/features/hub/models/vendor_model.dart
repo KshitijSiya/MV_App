@@ -26,7 +26,7 @@ class VendorModel {
       'notes': notes,
       'createdBy': createdBy,
       'creatorName': creatorName,
-      'createdAt': Timestamp.fromDate(createdAt),
+      'createdAt': FieldValue.serverTimestamp(), // server time (CONVENTIONS §6)
     };
   }
 

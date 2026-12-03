@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:mv_app/features/finance/models/bill_log_model.dart';
+import 'package:mv_app/core/services/firestore_writer.dart';
+import 'package:mv_app/features/finance/models/log_entry_model.dart';
 import 'package:mv_app/features/finance/models/festival_model.dart';
 import 'package:mv_app/features/finance/models/festival_fund_model.dart';
 import 'package:mv_app/features/finance/models/festival_bill_model.dart';
@@ -42,11 +43,11 @@ class FinanceService {
       endDate: endDate,
       isDeleted: false,
       createdBy: createdBy,
-      createdAt: DateTime.now(),
+      createdAt: DateTime.now(), // not stored: toCreateMap uses server time
       iconName: iconName,
       isPinned: false,
     );
-    await docRef.set(festival.toMap());
+    await docRef.set(festival.toCreateMap());
   }
 
   Future<void> updateFestival({
@@ -190,49 +191,55 @@ class FinanceService {
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // Receipts and collections. Every money change is ONE batch: the change, its
+  // log entry and festivals/{id}.lastActivityAt (CONVENTIONS §4, D26). The
+  // queue* methods take a FirestoreWriter so T05 can run them in a transaction.
+  // ---------------------------------------------------------------------------
+
+  DocumentReference<Map<String, dynamic>> _billRef(String festivalId, String billId) =>
+      _firestore.collection('festivals').doc(festivalId).collection('bills').doc(billId);
+
+  DocumentReference<Map<String, dynamic>> _fundRef(String festivalId, String fundId) =>
+      _firestore.collection('festivals').doc(festivalId).collection('funds').doc(fundId);
+
+  /// Queues a new receipt + 'created' log + activity. Returns the new id.
+  String queueAddFestivalBill(
+    FirestoreWriter w, {
+    required String festivalId,
+    required FestivalBillModel bill,
+    required String username,
+  }) {
+    final docRef = _firestore.collection('festivals').doc(festivalId).collection('bills').doc();
+    w.set(docRef, bill.toCreateMap(id: docRef.id, festivalId: festivalId));
+    queueLog(w, docRef, action: 'created', changedBy: bill.createdBy, changedByUsername: username);
+    queueFestivalActivity(w, _firestore, festivalId);
+    return docRef.id;
+  }
+
   Future<String> addFestivalBill({
     required String festivalId,
     required FestivalBillModel bill,
     required String username,
   }) async {
-    final docRef = _firestore
-        .collection('festivals')
-        .doc(festivalId)
-        .collection('bills')
-        .doc();
-
-    final now = DateTime.now();
-    final billWithId = FestivalBillModel(
-      id: docRef.id,
-      festivalId: festivalId,
-      title: bill.title,
-      totalAmount: bill.totalAmount,
-      receiptDate: bill.receiptDate,
-      description: bill.description,
-      createdBy: bill.createdBy,
-      receiptUrl: bill.receiptUrl,
-      storagePath: bill.storagePath,
-      imageUrl: bill.imageUrl,
-      isDeleted: false,
-      year: bill.year,
-      createdAt: now,
-      updatedAt: now,
-      lastEditedBy: null,
-      paidBy: bill.paidBy,
-      isReimbursement: bill.isReimbursement,
-    );
-
-    await docRef.set(billWithId.toMap());
-
-    // Create Audit Log nested under this specific bill: festivals/{id}/bills/{billId}/logs/{logId}
-    await docRef.collection('logs').add({
-      'action': 'created',
-      'changedBy': bill.createdBy,
-      'changedByUsername': username,
-      'timestamp': Timestamp.fromDate(now),
+    late String id;
+    await commitBatch(_firestore, (w) {
+      id = queueAddFestivalBill(w, festivalId: festivalId, bill: bill, username: username);
     });
+    return id;
+  }
 
-    return docRef.id;
+  void queueUpdateFestivalBill(
+    FirestoreWriter w, {
+    required String festivalId,
+    required FestivalBillModel bill,
+    required String editedBy,
+    required String editedByUsername,
+  }) {
+    final docRef = _billRef(festivalId, bill.id);
+    w.update(docRef, bill.toUpdateMap(editedBy: editedBy));
+    queueLog(w, docRef, action: 'edited', changedBy: editedBy, changedByUsername: editedByUsername);
+    queueFestivalActivity(w, _firestore, festivalId);
   }
 
   Future<void> updateFestivalBill({
@@ -240,43 +247,25 @@ class FinanceService {
     required FestivalBillModel bill,
     required String editedBy,
     required String editedByUsername,
-  }) async {
-    final docRef = _firestore
-        .collection('festivals')
-        .doc(festivalId)
-        .collection('bills')
-        .doc(bill.id);
+  }) =>
+      commitBatch(_firestore, (w) => queueUpdateFestivalBill(w,
+          festivalId: festivalId, bill: bill, editedBy: editedBy, editedByUsername: editedByUsername));
 
-    final now = DateTime.now();
-    final updatedBill = FestivalBillModel(
-      id: bill.id,
-      festivalId: festivalId,
-      title: bill.title,
-      totalAmount: bill.totalAmount,
-      receiptDate: bill.receiptDate,
-      description: bill.description,
-      createdBy: bill.createdBy,
-      receiptUrl: bill.receiptUrl,
-      storagePath: bill.storagePath,
-      imageUrl: bill.imageUrl,
-      isDeleted: bill.isDeleted,
-      year: bill.year,
-      createdAt: bill.createdAt,
-      updatedAt: now,
-      lastEditedBy: editedBy,
-      paidBy: bill.paidBy,
-      isReimbursement: bill.isReimbursement,
-    );
-
-    await docRef.update(updatedBill.toMap());
-
-    // Create Audit Log nested under this specific bill
-    await docRef.collection('logs').add({
-      'action': 'edited',
-      'changedBy': editedBy,
-      'changedByUsername': editedByUsername,
-      'timestamp': Timestamp.fromDate(now),
+  void queueDeleteFestivalBill(
+    FirestoreWriter w, {
+    required String festivalId,
+    required String billId,
+    required String deletedBy,
+    required String deletedByUsername,
+  }) {
+    final docRef = _billRef(festivalId, billId);
+    w.update(docRef, {
+      'isDeleted': true,
+      'deletedBy': deletedByUsername,
+      'deletedAt': FieldValue.serverTimestamp(),
     });
+    queueLog(w, docRef, action: 'deleted', changedBy: deletedBy, changedByUsername: deletedByUsername);
+    queueFestivalActivity(w, _firestore, festivalId);
   }
 
   Future<void> deleteFestivalBill({
@@ -284,57 +273,36 @@ class FinanceService {
     required String billId,
     required String deletedBy,
     required String deletedByUsername,
-  }) async {
-    final docRef = _firestore
-        .collection('festivals')
-        .doc(festivalId)
-        .collection('bills')
-        .doc(billId);
-
-    final now = DateTime.now();
-    await docRef.update({
-      'isDeleted': true,
-      'deletedBy': deletedByUsername,
-      'deletedAt': Timestamp.fromDate(now),
-    });
-
-    // Create Audit Log nested under this specific bill
-    await docRef.collection('logs').add({
-      'action': 'deleted',
-      'changedBy': deletedBy,
-      'changedByUsername': deletedByUsername,
-      'timestamp': Timestamp.fromDate(now),
-    });
-  }
+  }) =>
+      commitBatch(_firestore, (w) => queueDeleteFestivalBill(w,
+          festivalId: festivalId, billId: billId, deletedBy: deletedBy, deletedByUsername: deletedByUsername));
 
   /// Mark a festival bill's reimbursement as settled / paid from fund
+  void queueMarkFestivalBillReimbursed(
+    FirestoreWriter w, {
+    required String festivalId,
+    required String billId,
+    required String settledBy,
+    required String settledByUsername,
+  }) {
+    final docRef = _billRef(festivalId, billId);
+    w.update(docRef, {
+      'isReimbursement': false,
+      'updatedAt': FieldValue.serverTimestamp(),
+      'lastEditedBy': settledBy,
+    });
+    queueLog(w, docRef, action: 'reimbursement_settled', changedBy: settledBy, changedByUsername: settledByUsername);
+    queueFestivalActivity(w, _firestore, festivalId);
+  }
+
   Future<void> markFestivalBillReimbursed({
     required String festivalId,
     required String billId,
     required String settledBy,
     required String settledByUsername,
-  }) async {
-    final docRef = _firestore
-        .collection('festivals')
-        .doc(festivalId)
-        .collection('bills')
-        .doc(billId);
-
-    final now = DateTime.now();
-    await docRef.update({
-      'isReimbursement': false,
-      'updatedAt': Timestamp.fromDate(now),
-      'lastEditedBy': settledBy,
-    });
-
-    // Create Audit Log entry under this specific bill
-    await docRef.collection('logs').add({
-      'action': 'reimbursement_settled',
-      'changedBy': settledBy,
-      'changedByUsername': settledByUsername,
-      'timestamp': Timestamp.fromDate(now),
-    });
-  }
+  }) =>
+      commitBatch(_firestore, (w) => queueMarkFestivalBillReimbursed(w,
+          festivalId: festivalId, billId: billId, settledBy: settledBy, settledByUsername: settledByUsername));
 
   /// Stream a single festival bill for live updates
   Stream<FestivalBillModel?> getFestivalBillStream({
@@ -354,34 +322,33 @@ class FinanceService {
   }
 
   /// Restore a soft-deleted festival bill
+  void queueRestoreFestivalBill(
+    FirestoreWriter w, {
+    required String festivalId,
+    required String billId,
+    required String restoredBy,
+    required String restoredByUsername,
+  }) {
+    final docRef = _billRef(festivalId, billId);
+    w.update(docRef, {
+      'isDeleted': false,
+      'deletedBy': null,
+      'deletedAt': null,
+      'updatedAt': FieldValue.serverTimestamp(),
+      'lastEditedBy': restoredBy,
+    });
+    queueLog(w, docRef, action: 'restored', changedBy: restoredBy, changedByUsername: restoredByUsername);
+    queueFestivalActivity(w, _firestore, festivalId);
+  }
+
   Future<void> restoreFestivalBill({
     required String festivalId,
     required String billId,
     required String restoredBy,
     required String restoredByUsername,
-  }) async {
-    final docRef = _firestore
-        .collection('festivals')
-        .doc(festivalId)
-        .collection('bills')
-        .doc(billId);
-
-    final now = DateTime.now();
-    await docRef.update({
-      'isDeleted': false,
-      'deletedBy': null,
-      'deletedAt': null,
-      'updatedAt': Timestamp.fromDate(now),
-      'lastEditedBy': restoredByUsername,
-    });
-
-    await docRef.collection('logs').add({
-      'action': 'restored',
-      'changedBy': restoredBy,
-      'changedByUsername': restoredByUsername,
-      'timestamp': Timestamp.fromDate(now),
-    });
-  }
+  }) =>
+      commitBatch(_firestore, (w) => queueRestoreFestivalBill(w,
+          festivalId: festivalId, billId: billId, restoredBy: restoredBy, restoredByUsername: restoredByUsername));
 
   /// Permanently delete a festival bill from Firestore
   Future<void> permanentlyDeleteFestivalBill({
@@ -414,35 +381,34 @@ class FinanceService {
     });
   }
 
-  Stream<List<BillLogModel>> getFestivalBillLogsStream({
-    required String festivalId,
-    required String billId,
-  }) {
-    return _firestore
-        .collection('festivals')
-        .doc(festivalId)
-        .collection('bills')
-        .doc(billId)
-        .collection('logs')
-        .snapshots()
-        .map((snapshot) {
-      final logs = snapshot.docs.map((doc) {
-        final data = doc.data();
-        return BillLogModel(
-          id: doc.id,
-          billId: billId,
-          categoryId: festivalId,
-          action: data['action'] ?? '',
-          changedBy: data['changedBy'] ?? '',
-          changedByUsername: data['changedByUsername'] ?? '',
-          timestamp: data['timestamp'] != null
-              ? (data['timestamp'] as Timestamp).toDate()
-              : DateTime.now(),
-        );
-      }).toList();
+  /// Log entries under any receipt, collection or festival, oldest first.
+  /// [parentPath] is for example `festivals/{f}/bills/{b}`.
+  Stream<List<LogEntryModel>> getLogsStream(String parentPath) {
+    return _firestore.doc(parentPath).collection('logs').snapshots().map((snapshot) {
+      final logs = snapshot.docs.map(LogEntryModel.fromFirestore).toList();
       logs.sort((a, b) => a.timestamp.compareTo(b.timestamp));
       return logs;
     });
+  }
+
+  Stream<List<LogEntryModel>> getFestivalBillLogsStream({required String festivalId, required String billId}) =>
+      getLogsStream('festivals/$festivalId/bills/$billId');
+
+  Stream<List<LogEntryModel>> getFestivalFundLogsStream({required String festivalId, required String fundId}) =>
+      getLogsStream('festivals/$festivalId/funds/$fundId');
+
+  /// Queues a new collection + 'created' log + activity (D8). Returns the new id.
+  String queueAddFestivalFund(
+    FirestoreWriter w, {
+    required String festivalId,
+    required FestivalFundModel fund,
+    required String username,
+  }) {
+    final docRef = _firestore.collection('festivals').doc(festivalId).collection('funds').doc();
+    w.set(docRef, fund.toCreateMap(id: docRef.id, festivalId: festivalId));
+    queueLog(w, docRef, action: 'created', changedBy: fund.createdBy, changedByUsername: username);
+    queueFestivalActivity(w, _firestore, festivalId);
+    return docRef.id;
   }
 
   Future<String> addFestivalFund({
@@ -450,62 +416,28 @@ class FinanceService {
     required FestivalFundModel fund,
     required String username,
   }) async {
-    final docRef = _firestore
-        .collection('festivals')
-        .doc(festivalId)
-        .collection('funds')
-        .doc();
-
-    final now = DateTime.now();
-    final fundWithId = FestivalFundModel(
-      id: docRef.id,
-      festivalId: festivalId,
-      amount: fund.amount,
-      dateReceived: fund.dateReceived,
-      year: fund.year,
-      createdBy: fund.createdBy,
-      isDeleted: false,
-      createdAt: now,
-      updatedAt: now,
-      lastEditedBy: null,
-      receivedFrom: fund.receivedFrom,
-      handledBy: fund.handledBy,
-    );
-
-    await docRef.set(fundWithId.toMap());
-
-    return docRef.id;
+    late String id;
+    await commitBatch(_firestore, (w) {
+      id = queueAddFestivalFund(w, festivalId: festivalId, fund: fund, username: username);
+    });
+    return id;
   }
 
-  Future<void> updateFestivalFund({
+  void queueDeleteFestivalFund(
+    FirestoreWriter w, {
     required String festivalId,
-    required FestivalFundModel fund,
-    required String editedBy,
-    required String editedByUsername,
-  }) async {
-    final docRef = _firestore
-        .collection('festivals')
-        .doc(festivalId)
-        .collection('funds')
-        .doc(fund.id);
-
-    final now = DateTime.now();
-    final updatedFund = FestivalFundModel(
-      id: fund.id,
-      festivalId: festivalId,
-      amount: fund.amount,
-      dateReceived: fund.dateReceived,
-      year: fund.year,
-      createdBy: fund.createdBy,
-      isDeleted: fund.isDeleted,
-      createdAt: fund.createdAt,
-      updatedAt: now,
-      lastEditedBy: editedBy,
-      receivedFrom: fund.receivedFrom,
-      handledBy: fund.handledBy,
-    );
-
-    await docRef.update(updatedFund.toMap());
+    required String fundId,
+    required String deletedBy,
+    required String deletedByUsername,
+  }) {
+    final docRef = _fundRef(festivalId, fundId);
+    w.update(docRef, {
+      'isDeleted': true,
+      'deletedBy': deletedByUsername,
+      'deletedAt': FieldValue.serverTimestamp(),
+    });
+    queueLog(w, docRef, action: 'deleted', changedBy: deletedBy, changedByUsername: deletedByUsername);
+    queueFestivalActivity(w, _firestore, festivalId);
   }
 
   Future<void> deleteFestivalFund({
@@ -513,21 +445,36 @@ class FinanceService {
     required String fundId,
     required String deletedBy,
     required String deletedByUsername,
-  }) async {
-    final docRef = _firestore
-        .collection('festivals')
-        .doc(festivalId)
-        .collection('funds')
-        .doc(fundId);
+  }) =>
+      commitBatch(_firestore, (w) => queueDeleteFestivalFund(w,
+          festivalId: festivalId, fundId: fundId, deletedBy: deletedBy, deletedByUsername: deletedByUsername));
 
-    await docRef.update({'isDeleted': true});
-
-    // Create Audit Log nested under this specific fund
-    await docRef.collection('logs').add({
-      'action': 'deleted',
-      'changedBy': deletedBy,
-      'changedByUsername': deletedByUsername,
-      'timestamp': Timestamp.fromDate(DateTime.now()),
+  /// Restore a soft-deleted collection (used by Trash in T09).
+  void queueRestoreFestivalFund(
+    FirestoreWriter w, {
+    required String festivalId,
+    required String fundId,
+    required String restoredBy,
+    required String restoredByUsername,
+  }) {
+    final docRef = _fundRef(festivalId, fundId);
+    w.update(docRef, {
+      'isDeleted': false,
+      'deletedBy': null,
+      'deletedAt': null,
+      'updatedAt': FieldValue.serverTimestamp(),
+      'lastEditedBy': restoredBy,
     });
+    queueLog(w, docRef, action: 'restored', changedBy: restoredBy, changedByUsername: restoredByUsername);
+    queueFestivalActivity(w, _firestore, festivalId);
   }
+
+  Future<void> restoreFestivalFund({
+    required String festivalId,
+    required String fundId,
+    required String restoredBy,
+    required String restoredByUsername,
+  }) =>
+      commitBatch(_firestore, (w) => queueRestoreFestivalFund(w,
+          festivalId: festivalId, fundId: fundId, restoredBy: restoredBy, restoredByUsername: restoredByUsername));
 }

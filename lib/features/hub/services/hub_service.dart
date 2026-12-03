@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:mv_app/core/constants/app_limits.dart';
+import 'package:mv_app/core/services/firestore_writer.dart';
 import 'package:mv_app/features/hub/models/vendor_model.dart';
 import 'package:mv_app/features/hub/models/member_contact_model.dart';
 import 'package:mv_app/features/hub/models/note_model.dart';
@@ -8,6 +9,17 @@ import 'package:mv_app/features/hub/models/memory_model.dart';
 
 class HubService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+
+  CollectionReference<Map<String, dynamic>> _festivalSub(String festivalId, String sub) =>
+      _firestore.collection('festivals').doc(festivalId).collection(sub);
+
+  /// Writes [build] plus festivals/{id}.lastActivityAt in one batch (D26).
+  /// Vendors and member contacts are global, so they don't use this.
+  Future<void> _festivalWrite(String festivalId, void Function(FirestoreWriter w) build) =>
+      commitBatch(_firestore, (w) {
+        build(w);
+        queueFestivalActivity(w, _firestore, festivalId);
+      });
 
   // ===== MEMBER & COMMITTEE DIRECTORY =====
   Stream<List<MemberContactModel>> getMemberContactsStream() {
@@ -86,39 +98,23 @@ class HubService {
   Future<void> addNote({
     required String festivalId,
     required NoteModel note,
-  }) async {
-    await _firestore
-        .collection('festivals')
-        .doc(festivalId)
-        .collection('notes')
-        .add(note.toMap());
-  }
+  }) =>
+      _festivalWrite(festivalId, (w) => w.set(_festivalSub(festivalId, 'notes').doc(), note.toMap()));
 
   Future<void> updateNote({
     required String festivalId,
     required String noteId,
     required Map<String, dynamic> data,
-  }) async {
-    data['updatedAt'] = Timestamp.fromDate(DateTime.now());
-    await _firestore
-        .collection('festivals')
-        .doc(festivalId)
-        .collection('notes')
-        .doc(noteId)
-        .update(data);
+  }) {
+    data['updatedAt'] = FieldValue.serverTimestamp();
+    return _festivalWrite(festivalId, (w) => w.update(_festivalSub(festivalId, 'notes').doc(noteId), data));
   }
 
   Future<void> deleteNote({
     required String festivalId,
     required String noteId,
-  }) async {
-    await _firestore
-        .collection('festivals')
-        .doc(festivalId)
-        .collection('notes')
-        .doc(noteId)
-        .delete();
-  }
+  }) =>
+      _festivalWrite(festivalId, (w) => w.delete(_festivalSub(festivalId, 'notes').doc(noteId)));
 
   // ===== TODO GROUPS =====
   Stream<List<TodoGroupModel>> getTodoGroupsStream(String festivalId) {
@@ -136,55 +132,32 @@ class HubService {
   Future<void> addTodoGroup({
     required String festivalId,
     required TodoGroupModel group,
-  }) async {
-    await _firestore
-        .collection('festivals')
-        .doc(festivalId)
-        .collection('todos')
-        .add(group.toMap());
-  }
+  }) =>
+      _festivalWrite(festivalId, (w) => w.set(_festivalSub(festivalId, 'todos').doc(), group.toMap()));
 
   Future<void> updateTodoGroupItems({
     required String festivalId,
     required String groupId,
     required List<TodoItemModel> items,
-  }) async {
-    await _firestore
-        .collection('festivals')
-        .doc(festivalId)
-        .collection('todos')
-        .doc(groupId)
-        .update({
-      'items': items.map((i) => i.toMap()).toList(),
-    });
-  }
+  }) =>
+      _festivalWrite(festivalId, (w) => w.update(_festivalSub(festivalId, 'todos').doc(groupId), {
+            'items': items.map((i) => i.toMap()).toList(),
+          }));
 
   Future<void> updateTodoGroupTitle({
     required String festivalId,
     required String groupId,
     required String title,
-  }) async {
-    await _firestore
-        .collection('festivals')
-        .doc(festivalId)
-        .collection('todos')
-        .doc(groupId)
-        .update({
-      'title': title,
-    });
-  }
+  }) =>
+      _festivalWrite(festivalId, (w) => w.update(_festivalSub(festivalId, 'todos').doc(groupId), {
+            'title': title,
+          }));
 
   Future<void> deleteTodoGroup({
     required String festivalId,
     required String groupId,
-  }) async {
-    await _firestore
-        .collection('festivals')
-        .doc(festivalId)
-        .collection('todos')
-        .doc(groupId)
-        .delete();
-  }
+  }) =>
+      _festivalWrite(festivalId, (w) => w.delete(_festivalSub(festivalId, 'todos').doc(groupId)));
 
   // ===== MEMORIES =====
 
@@ -212,23 +185,12 @@ class HubService {
   Future<void> addMemory({
     required String festivalId,
     required MemoryModel memory,
-  }) async {
-    await _firestore
-        .collection('festivals')
-        .doc(festivalId)
-        .collection('memories')
-        .add(memory.toMap());
-  }
+  }) =>
+      _festivalWrite(festivalId, (w) => w.set(_festivalSub(festivalId, 'memories').doc(), memory.toMap()));
 
   Future<void> deleteMemory({
     required String festivalId,
     required String memoryId,
-  }) async {
-    await _firestore
-        .collection('festivals')
-        .doc(festivalId)
-        .collection('memories')
-        .doc(memoryId)
-        .delete();
-  }
+  }) =>
+      _festivalWrite(festivalId, (w) => w.delete(_festivalSub(festivalId, 'memories').doc(memoryId)));
 }

@@ -30,7 +30,7 @@ class MemberContactModel {
       'phone': phone,
       'designation': designation,
       'createdBy': createdBy,
-      'createdAt': Timestamp.fromDate(createdAt),
+      'createdAt': FieldValue.serverTimestamp(), // server time (CONVENTIONS §6)
       'linkedUid': linkedUid,
       'linkedUsername': linkedUsername,
       'linkedEmail': linkedEmail,

@@ -9,7 +9,7 @@ Each session ticks its row, fills in the date, and adds any console or laptop ac
 | T01 | [Backup & restore scripts](tasks/T01-backup-scripts.md) | T00 | `task/t01-backup` | ✅ | 2026-12-03 |
 | T02 | [Remove unused code](tasks/T02-remove-unused-code.md) | T01 | `task/t02-cleanup` | ✅ | 2026-12-04 |
 | T03 | [Shared building blocks](tasks/T03-shared-building-blocks.md) | T02 | `task/t03-building-blocks` | ✅ | 2026-12-04 |
-| T04 | [Server time & atomic logs](tasks/T04-server-time-and-logs.md) | T03 | `task/t04-time-logs` | ☐ | |
+| T04 | [Server time & atomic logs](tasks/T04-server-time-and-logs.md) | T03 | `task/t04-time-logs` | ✅ | 2026-12-04 |
 | T05 | [Online-only saves & offline viewing](tasks/T05-online-only-and-offline-view.md) | T04 | `task/t05-offline` | ☐ | |
 | T06 | [Quick fixes](tasks/T06-quick-fixes.md) | T05 | `task/t06-quick-fixes` | ☐ | |
 | T07 | [To-do per-item updates & memories limit](tasks/T07-todos-and-memories.md) | T06 | `task/t07-todos-memories` | ☐ | |

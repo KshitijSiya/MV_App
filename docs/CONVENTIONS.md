@@ -68,6 +68,7 @@ Also:
 
 ## 6. Time
 - Every stored time comes from the server: `createdAt`, `updatedAt`, `deletedAt`, `lockedAt`, `lastActivityAt`, log times. Use `FieldValue.serverTimestamp()`. *(from T04)*
+- Build multi-document writes with the helpers in `lib/core/services/firestore_writer.dart` (`commitBatch`, `queueLog`, `queueFestivalActivity`). Every change inside a festival also writes `lastActivityAt` in the same batch.
 - When reading, models must handle a pending server timestamp (null for a moment after writing). Use the estimated value, or fall back to now.
 - User-chosen dates (receipt date, collection date) are normal dates the person picks. These can't be in the future.
 

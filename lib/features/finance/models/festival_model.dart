@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:mv_app/core/utils/firestore_time.dart';
 
 class FestivalModel {
   final String id;
@@ -14,6 +15,9 @@ class FestivalModel {
   final String iconName;
   final bool isPinned;
 
+  /// Last add/edit/delete/restore inside the festival (D26); null for old festivals.
+  final DateTime? lastActivityAt;
+
   FestivalModel({
     required this.id,
     required this.name,
@@ -26,9 +30,11 @@ class FestivalModel {
     required this.createdAt,
     this.iconName = 'event',
     this.isPinned = false,
+    this.lastActivityAt,
   });
 
-  Map<String, dynamic> toMap() {
+  /// Fields for a new festival. Times come from the server (CONVENTIONS §6).
+  Map<String, dynamic> toCreateMap() {
     return {
       'id': id,
       'name': name,
@@ -38,7 +44,8 @@ class FestivalModel {
       'endDate': Timestamp.fromDate(endDate),
       'isDeleted': isDeleted,
       'createdBy': createdBy,
-      'createdAt': Timestamp.fromDate(createdAt),
+      'createdAt': FieldValue.serverTimestamp(),
+      'lastActivityAt': FieldValue.serverTimestamp(),
       'iconName': iconName,
       'isPinned': isPinned,
     };
@@ -51,19 +58,14 @@ class FestivalModel {
       name: data['name'] ?? '',
       year: data['year'] ?? 0,
       type: data['type'] ?? 'simple',
-      startDate: data['startDate'] != null
-          ? (data['startDate'] as Timestamp).toDate()
-          : DateTime.now(),
-      endDate: data['endDate'] != null
-          ? (data['endDate'] as Timestamp).toDate()
-          : DateTime.now().add(const Duration(days: 7)),
+      startDate: readTime(data['startDate']),
+      endDate: readTime(data['endDate'], fallback: DateTime.now().add(const Duration(days: 7))),
       isDeleted: data['isDeleted'] ?? false,
       createdBy: data['createdBy'] ?? '',
-      createdAt: data['createdAt'] != null
-          ? (data['createdAt'] as Timestamp).toDate()
-          : DateTime.now(),
+      createdAt: readTime(data['createdAt']),
       iconName: data['iconName'] ?? 'event',
       isPinned: data['isPinned'] ?? false,
+      lastActivityAt: readTimeOrNull(data['lastActivityAt']),
     );
   }
 

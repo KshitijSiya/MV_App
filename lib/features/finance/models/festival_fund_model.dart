@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:mv_app/core/utils/firestore_time.dart';
 
 class FestivalFundModel {
   final String id;
@@ -18,6 +19,10 @@ class FestivalFundModel {
   final String receivedFrom;
   final String handledBy;
 
+  // Soft delete (CONVENTIONS §5)
+  final String? deletedBy;
+  final DateTime? deletedAt;
+
   FestivalFundModel({
     required this.id,
     required this.festivalId,
@@ -31,9 +36,13 @@ class FestivalFundModel {
     this.lastEditedBy,
     required this.receivedFrom,
     required this.handledBy,
+    this.deletedBy,
+    this.deletedAt,
   });
 
-  Map<String, dynamic> toMap() {
+  /// Fields for a new collection. Times come from the server (CONVENTIONS §6).
+  /// Collections are never edited (D8): delete and re-add instead.
+  Map<String, dynamic> toCreateMap({required String id, required String festivalId}) {
     return {
       'id': id,
       'festivalId': festivalId,
@@ -41,10 +50,10 @@ class FestivalFundModel {
       'dateReceived': Timestamp.fromDate(dateReceived),
       'year': year,
       'createdBy': createdBy,
-      'isDeleted': isDeleted,
-      'createdAt': Timestamp.fromDate(createdAt),
-      'updatedAt': Timestamp.fromDate(updatedAt),
-      'lastEditedBy': lastEditedBy,
+      'isDeleted': false,
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+      'lastEditedBy': null,
       'receivedFrom': receivedFrom,
       'handledBy': handledBy,
     };
@@ -54,24 +63,25 @@ class FestivalFundModel {
     Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
     final dynamic amountValue = data['amount'] ?? 0;
     final int amount = amountValue is int ? amountValue : (amountValue as num).toInt();
+    final dateReceived = readTime(data['dateReceived']);
+    // Missing (old data) → date received; present but pending (just written) → now.
+    DateTime timeOr(String key) => data.containsKey(key) ? readTime(data[key]) : dateReceived;
 
     return FestivalFundModel(
       id: doc.id,
       festivalId: data['festivalId'] ?? '',
       amount: amount,
-      dateReceived: (data['dateReceived'] as Timestamp).toDate(),
+      dateReceived: dateReceived,
       year: data['year'] ?? DateTime.now().year,
       createdBy: data['createdBy'] ?? '',
       isDeleted: data['isDeleted'] ?? false,
-      createdAt: data['createdAt'] != null
-          ? (data['createdAt'] as Timestamp).toDate()
-          : (data['dateReceived'] as Timestamp).toDate(),
-      updatedAt: data['updatedAt'] != null
-          ? (data['updatedAt'] as Timestamp).toDate()
-          : (data['dateReceived'] as Timestamp).toDate(),
+      createdAt: timeOr('createdAt'),
+      updatedAt: timeOr('updatedAt'),
       lastEditedBy: data['lastEditedBy'],
       receivedFrom: data['receivedFrom'] ?? 'Unknown',
       handledBy: data['handledBy'] ?? 'Unknown',
+      deletedBy: data['deletedBy'],
+      deletedAt: readTimeOrNull(data['deletedAt']),
     );
   }
 }

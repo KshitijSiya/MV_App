@@ -140,7 +140,7 @@ class UserService {
       'fromUsername': fromUsername,
       'toUid': toUid,
       'toUsername': toUsername,
-      'timestamp': Timestamp.now(),
+      'timestamp': FieldValue.serverTimestamp(),
     });
   }
 

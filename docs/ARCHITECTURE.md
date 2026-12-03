@@ -56,7 +56,7 @@ member_contacts/{id}                    # committee/resident directory (Admin ed
                                         # name, phone, designation, createdBy, createdAt, linkedUid, linkedUsername, linkedEmail
 ```
 
-Old v2 collections (`bill_categories`, top-level `funds`, `bill_logs`, `shopping_list_categories`) are **already deleted** from the database. Their code is removed in T02.
+Old v2 collections (`bill_categories`, top-level `funds`, `bill_logs`, `shopping_list_categories`) are deleted from the database, and their code is gone. The `usernames` registry is written at sign-up only (usernames cannot be changed); there is no sync on app start.
 
 ### Indexes
 - Kept in the console: **`bills` collection-group (isDeleted ↑, year ↑)**.

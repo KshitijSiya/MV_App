@@ -32,23 +32,6 @@ class StorageService {
     );
   }
 
-  /// Picks an image from the user's gallery.
-  Future<XFile?> pickImage() async {
-    try {
-      final XFile? file =
-          await _imagePicker.pickImage(
-            source: ImageSource.gallery,
-            imageQuality: 80,
-            maxWidth: 1280,
-            maxHeight: 1280,
-          );
-      return file;
-    } catch (e) {
-      print('Error picking image: $e');
-      return null;
-    }
-  }
-
   /// Picks a memory image from the user's gallery (higher quality).
   Future<XFile?> pickMemoryImage() async {
     try {
@@ -117,15 +100,5 @@ class StorageService {
       print('Error uploading memory to Cloudinary: $e');
       rethrow;
     }
-  }
-
-  /// Deleting is harder with Unsigned uploads for security reasons.
-  /// Usually, we just ignore deleting for simple apps, or you delete manually 
-  /// on the Cloudinary dashboard if you really need space.
-  Future<void> deleteReceiptImage(String imageUrl) async {
-    // For now, we do nothing. 
-    // Cloudinary "Unsigned" API usually doesn't allow deletion from the app 
-    // to prevent hackers from deleting your whole database.
-    print("Skipping deletion for Cloudinary (Safe mode)");
   }
 }

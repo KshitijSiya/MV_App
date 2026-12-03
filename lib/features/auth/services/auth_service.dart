@@ -69,37 +69,6 @@ class AuthService {
     }
   }
 
-  // Sync existing users to the 'usernames' collection
-  Future<void> syncExistingUsernamesToRegistry() async {
-    try {
-      final user = _firebaseAuth.currentUser;
-      if (user == null) return;
-      final usersSnapshot = await _firestore.collection('users').get();
-      final batch = _firestore.batch();
-      bool hasUpdates = false;
-
-      for (final doc in usersSnapshot.docs) {
-        final data = doc.data();
-        final username = (data['username'] as String?)?.trim() ?? '';
-        if (username.isNotEmpty) {
-          final usernameRef = _firestore.collection('usernames').doc(username.toLowerCase());
-          batch.set(usernameRef, {
-            'uid': doc.id,
-            'username': username,
-            'updatedAt': Timestamp.now(),
-          }, SetOptions(merge: true));
-          hasUpdates = true;
-        }
-      }
-
-      if (hasUpdates) {
-        await batch.commit();
-      }
-    } catch (e) {
-      print('Username registry sync notice: $e');
-    }
-  }
-
   // Sign up with email AND password
   Future<UserCredential> signUpWithEmailAndPassword(String email, String password, String username) async {
     final cleanEmail = email.trim().toLowerCase();

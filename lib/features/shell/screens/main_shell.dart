@@ -16,13 +16,6 @@ class _MainShellState extends State<MainShell> {
   bool _isPrompting = false;
   BuildContext? _dialogContext;
 
-  @override
-  void initState() {
-    super.initState();
-    // Silently sync existing registered usernames into the registry collection
-    _authService.syncExistingUsernamesToRegistry();
-  }
-
   void _checkAndShowTransferPrompt(AdminTransferModel transfer, String currentUid) {
     if (_isPrompting) return;
     if (transfer.toUid == currentUid) {

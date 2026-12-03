@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:mv_app/core/utils/firestore_time.dart';
 
 class FestivalBillModel {
   final String id;
@@ -49,7 +50,8 @@ class FestivalBillModel {
     this.deletedAt,
   });
 
-  Map<String, dynamic> toMap() {
+  /// Fields for a new receipt. Times come from the server (CONVENTIONS §6).
+  Map<String, dynamic> toCreateMap({required String id, required String festivalId}) {
     return {
       'id': id,
       'festivalId': festivalId,
@@ -61,15 +63,31 @@ class FestivalBillModel {
       'receiptUrl': receiptUrl,
       'storagePath': storagePath,
       'imageUrl': imageUrl,
-      'isDeleted': isDeleted,
+      'isDeleted': false,
       'year': year,
-      'createdAt': Timestamp.fromDate(createdAt),
-      'updatedAt': Timestamp.fromDate(updatedAt),
-      'lastEditedBy': lastEditedBy,
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+      'lastEditedBy': null,
       'paidBy': paidBy,
       'isReimbursement': isReimbursement,
-      'deletedBy': deletedBy,
-      'deletedAt': deletedAt != null ? Timestamp.fromDate(deletedAt!) : null,
+      'deletedBy': null,
+      'deletedAt': null,
+    };
+  }
+
+  /// Only the fields an edit may change. Never rewrites createdAt/createdBy.
+  Map<String, dynamic> toUpdateMap({required String editedBy}) {
+    return {
+      'title': title,
+      'totalAmount': totalAmount,
+      'receiptDate': Timestamp.fromDate(receiptDate),
+      'description': description,
+      'receiptUrl': receiptUrl,
+      'storagePath': storagePath,
+      'paidBy': paidBy,
+      'isReimbursement': isReimbursement,
+      'updatedAt': FieldValue.serverTimestamp(),
+      'lastEditedBy': editedBy,
     };
   }
 
@@ -77,31 +95,30 @@ class FestivalBillModel {
     Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
     final dynamic amountValue = data['totalAmount'] ?? 0;
     final int amount = amountValue is int ? amountValue : (amountValue as num).toInt();
-    
+    final receiptDate = readTime(data['receiptDate']);
+    // Missing (old data) → receipt date; present but pending (just written) → now.
+    DateTime timeOr(String key) => data.containsKey(key) ? readTime(data[key]) : receiptDate;
+
     return FestivalBillModel(
       id: doc.id,
       festivalId: data['festivalId'] ?? '',
       title: data['title'] ?? '',
       totalAmount: amount,
-      receiptDate: (data['receiptDate'] as Timestamp).toDate(),
+      receiptDate: receiptDate,
       description: data['description'] ?? '',
       createdBy: data['createdBy'] ?? '',
       receiptUrl: data['receiptUrl'],
       storagePath: data['storagePath'],
       imageUrl: data['imageUrl'],
       isDeleted: data['isDeleted'] ?? false,
-      year: data['year'] ?? (data['receiptDate'] as Timestamp).toDate().year,
-      createdAt: data['createdAt'] != null
-          ? (data['createdAt'] as Timestamp).toDate()
-          : (data['receiptDate'] as Timestamp).toDate(),
-      updatedAt: data['updatedAt'] != null
-          ? (data['updatedAt'] as Timestamp).toDate()
-          : (data['receiptDate'] as Timestamp).toDate(),
+      year: data['year'] ?? receiptDate.year,
+      createdAt: timeOr('createdAt'),
+      updatedAt: timeOr('updatedAt'),
       lastEditedBy: data['lastEditedBy'],
       paidBy: data['paidBy'],
       isReimbursement: data['isReimbursement'] ?? false,
       deletedBy: data['deletedBy'],
-      deletedAt: data['deletedAt'] != null ? (data['deletedAt'] as Timestamp).toDate() : null,
+      deletedAt: readTimeOrNull(data['deletedAt']),
     );
   }
 }

@@ -90,7 +90,7 @@ class AuthService {
           'email': cleanEmail,
           'username': cleanUsername,
           'role': 'Viewer', // Assign default 'Viewer' role
-          'createdAt': Timestamp.fromDate(DateTime.now()),
+          'createdAt': FieldValue.serverTimestamp(),
           'preferences': {
             'darkMode': false,
           },
@@ -99,7 +99,7 @@ class AuthService {
         batch.set(usernameRef, {
           'uid': userCredential.user!.uid,
           'username': cleanUsername,
-          'createdAt': Timestamp.fromDate(DateTime.now()),
+          'createdAt': FieldValue.serverTimestamp(),
         });
 
         await batch.commit();

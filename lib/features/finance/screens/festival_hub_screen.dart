@@ -15,6 +15,7 @@ import 'package:mv_app/features/finance/services/finance_service.dart';
 import 'package:mv_app/features/finance/services/permission_service.dart';
 import 'package:mv_app/features/finance/screens/add_bill_screen.dart';
 import 'package:mv_app/features/finance/screens/bill_details_screen.dart';
+import 'package:mv_app/features/finance/screens/entry_log_screen.dart';
 import 'package:mv_app/features/more/screens/profile_screen.dart';
 import 'package:mv_app/features/hub/screens/hub_tab.dart';
 
@@ -189,13 +190,12 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                               handledBy: handledByController.text.trim(),
                             );
 
-                            // TODO(T04): log the username, not the email.
                             ok = await runSafeSave(
                               context,
                               () => _financeService.addFestivalFund(
                                 festivalId: _currentFestivalId,
                                 fund: newFund,
-                                username: user.email.isEmpty ? 'Unknown' : user.email,
+                                username: user.username,
                               ),
                             );
                           } finally {
@@ -242,14 +242,13 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
               final user = ctx.read<CurrentUserProvider>();
               final uid = user.uid;
               if (uid == null) return;
-              // TODO(T04): log the username, not the email.
               final ok = await runSafeSave(
                 ctx,
                 () => _financeService.deleteFestivalFund(
                   festivalId: _currentFestivalId,
                   fundId: fund.id,
                   deletedBy: uid,
-                  deletedByUsername: user.email.isEmpty ? 'Unknown' : user.email,
+                  deletedByUsername: user.username,
                 ),
               );
               if (ok && ctx.mounted) {
@@ -482,22 +481,36 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                       currentUserUid: user.uidOrEmpty,
                       currentUserRole: user.role,
                     );
-                    if (canDelete) {
-                      return PopupMenuButton<String>(
-                        onSelected: (val) {
-                          if (val == 'delete') {
-                            _showDeleteFundDialog(fund);
-                          }
-                        },
-                        itemBuilder: (context) => [
+                    // View log for everyone who can see the list; Delete only when allowed.
+                    return PopupMenuButton<String>(
+                      onSelected: (val) {
+                        if (val == 'log') {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => EntryLogScreen.collection(
+                                festivalId: _currentFestivalId,
+                                fundId: fund.id,
+                                title: fund.receivedFrom,
+                              ),
+                            ),
+                          );
+                        } else if (val == 'delete') {
+                          _showDeleteFundDialog(fund);
+                        }
+                      },
+                      itemBuilder: (context) => [
+                        const PopupMenuItem(
+                          value: 'log',
+                          child: Text('View log'),
+                        ),
+                        if (canDelete)
                           const PopupMenuItem(
                             value: 'delete',
                             child: Text('Delete', style: TextStyle(color: Colors.red)),
                           ),
-                        ],
-                      );
-                    }
-                    return const SizedBox.shrink();
+                      ],
+                    );
                   }
                 ),
               ],

@@ -26,6 +26,8 @@ class TodoItemModel {
       'createdBy': createdBy,
       'creatorName': creatorName,
       'completedByName': completedByName,
+      // Items live in an array, where Firestore can't put a server timestamp.
+      // T07 turns items into a map and switches this to server time.
       'createdAt': Timestamp.fromDate(createdAt),
     };
   }
@@ -71,7 +73,7 @@ class TodoGroupModel {
       'items': items.map((i) => i.toMap()).toList(),
       'createdBy': createdBy,
       'creatorName': creatorName,
-      'createdAt': Timestamp.fromDate(createdAt),
+      'createdAt': FieldValue.serverTimestamp(), // server time (CONVENTIONS §6)
     };
   }
 

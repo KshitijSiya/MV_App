@@ -25,8 +25,9 @@ class NoteModel {
       'content': content,
       'createdBy': createdBy,
       'creatorName': creatorName,
-      'createdAt': Timestamp.fromDate(createdAt),
-      'updatedAt': Timestamp.fromDate(updatedAt),
+      // Server times (CONVENTIONS §6); the model's own values are display-only.
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
     };
   }
 

@@ -23,7 +23,7 @@ class MemoryModel {
       'caption': caption,
       'createdBy': createdBy,
       'creatorName': creatorName,
-      'createdAt': Timestamp.fromDate(createdAt),
+      'createdAt': FieldValue.serverTimestamp(), // server time (CONVENTIONS §6)
     };
   }
 

@@ -22,6 +22,7 @@ D30 (tap to tick, **no undo**, no confirmation; per-item updates) · D31 (max 2 
 1. **New to-do item format:** `items` becomes a **map** keyed by a stable item id (a short random id, for example from `uuid` or a Firestore auto id). Each value is `{text, isDone, createdBy, creatorName, completedByName, createdAt, order}`; `order` is a number used for display order.
    - `TodoGroupModel.fromFirestore` reads **both** formats: an old array (use the index for order and a generated id for display) or the new map. Items sort by `order`.
    - Writing a group creates the map format.
+   - Item `createdAt` becomes `FieldValue.serverTimestamp()` (allowed inside a map, not inside an array). T04 left array items on the phone clock for that reason.
 2. **Per-item updates** via `update()` with field paths (inside safe-save transactions from T05), touching **only** that item:
    - Tick/untick: `items.<id>.isDone`, `items.<id>.completedByName`, plus `festivals/{id}.lastActivityAt`.
    - Tick or untick the whole group: one update setting every item's `isDone`/`completedByName` (acceptable as a group action).

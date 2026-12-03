@@ -1,6 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:mv_app/features/auth/models/user_model.dart';
 
 class AuthService {
   // Instance of FirebaseAuth and Firestore
@@ -10,38 +9,6 @@ class AuthService {
   // Get current user
   User? getCurrentUser() {
     return _firebaseAuth.currentUser;
-  }
-
-  // Get current user as UserModel stream
-  Stream<UserModel?> getCurrentUserStream() {
-    final user = _firebaseAuth.currentUser;
-    if (user == null) return Stream.value(null);
-
-    return _firestore
-        .collection('users')
-        .doc(user.uid)
-        .snapshots()
-        .map((snapshot) {
-          if (snapshot.exists) {
-            return UserModel.fromFirestore(snapshot);
-          }
-          return null;
-        });
-  }
-
-  // Get current user's name
-  Future<String> getCurrentUserName() async {
-    final user = _firebaseAuth.currentUser;
-    if (user == null) return 'Unknown';
-    try {
-      final doc = await _firestore.collection('users').doc(user.uid).get();
-      if (doc.exists && doc.data() != null) {
-        return doc.data()!['username'] ?? 'Unknown';
-      }
-    } catch (e) {
-      print('Error fetching user name: $e');
-    }
-    return 'Unknown';
   }
 
   // Sign in with email AND password
@@ -180,25 +147,4 @@ class AuthService {
       throw Exception(e.message ?? e.code);
     }
   }
-
-  // Listen to the current user's role (Real-time)
-  Stream<String> getUserRoleStream() {
-    final user = _firebaseAuth.currentUser;
-    // Safety check: If no user is logged in, they are definitely just a Viewer
-    if (user == null) return Stream.value('Viewer');
-
-    return _firestore
-        .collection('users')
-        .doc(user.uid)
-        .snapshots()
-        .map((snapshot) {
-          if (snapshot.exists && snapshot.data() != null && snapshot.data()!.containsKey('role')) {
-            // Return the role from Firestore (e.g., 'Member', 'Admin')
-            return snapshot.data()!['role'] as String;
-          }
-          // Default to 'Viewer' if the field is missing for some reason
-          return 'Viewer';
-        }
-      );
-    }
 }

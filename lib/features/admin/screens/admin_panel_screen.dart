@@ -1,9 +1,10 @@
-import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+import 'package:mv_app/core/providers/current_user_provider.dart';
+import 'package:mv_app/core/services/safe_save.dart';
 import 'package:mv_app/features/auth/models/user_model.dart';
-import 'package:mv_app/features/auth/services/auth_service.dart';
 import 'package:mv_app/features/auth/services/user_service.dart';
 import 'package:mv_app/features/finance/models/festival_bill_model.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
@@ -19,9 +20,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with SingleTickerPr
   late TabController _tabController;
   final UserService _userService = UserService();
   final FinanceService _financeService = FinanceService();
-  final AuthService _authService = AuthService();
   final NumberFormat _currencyFormat = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
-  StreamSubscription<String>? _roleSubscription;
+  CurrentUserProvider? _currentUser;
+  bool _leaving = false;
 
   String _userSearchQuery = '';
 
@@ -30,23 +31,27 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with SingleTickerPr
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
 
-    // Auto-pop admin panel if user is no longer Admin
-    _roleSubscription = _authService.getUserRoleStream().listen((role) {
-      if (role != 'Admin' && mounted) {
-        Navigator.of(context).pop();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Admin ownership was transferred. You are now a Member.'),
-            backgroundColor: Colors.orange,
-          ),
-        );
-      }
-    });
+    // Auto-pop admin panel if user is no longer Admin (role comes from the shared provider)
+    _currentUser = context.read<CurrentUserProvider>();
+    _currentUser!.addListener(_onCurrentUserChanged);
+  }
+
+  void _onCurrentUserChanged() {
+    final user = _currentUser;
+    if (user == null || !user.isLoaded || user.isAdmin || _leaving || !mounted) return;
+    _leaving = true;
+    Navigator.of(context).pop();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Admin ownership was transferred. You are now a Member.'),
+        backgroundColor: Colors.orange,
+      ),
+    );
   }
 
   @override
   void dispose() {
-    _roleSubscription?.cancel();
+    _currentUser?.removeListener(_onCurrentUserChanged);
     _tabController.dispose();
     super.dispose();
   }
@@ -83,34 +88,20 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with SingleTickerPr
     );
 
     if (confirmed == true && mounted) {
-      try {
-        await _userService.updateUserRole(targetUser.uid, newRole);
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('${targetUser.username} is now a $newRole'),
-              backgroundColor: Colors.green,
-            ),
-          );
-        }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Failed to update role: $e'),
-              backgroundColor: Colors.red,
-            ),
-          );
-        }
-      }
+      await runSafeSave(
+        context,
+        () => _userService.updateUserRole(targetUser.uid, newRole),
+        successMessage: '${targetUser.username} is now a $newRole',
+      );
     }
   }
 
   // --- OWNERSHIP TRANSFER ---
   Future<void> _initiateOwnershipTransfer(UserModel targetUser) async {
-    final currentUser = _authService.getCurrentUser();
-    if (currentUser == null) return;
-    final currentUsername = await _userService.getUsernameByUid(currentUser.uid);
+    final me = context.read<CurrentUserProvider>();
+    final myUid = me.uid;
+    if (myUid == null) return;
+    final currentUsername = me.username;
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -141,61 +132,33 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with SingleTickerPr
     );
 
     if (confirmed == true && mounted) {
-      try {
-        await _userService.initiateAdminTransfer(
-          fromUid: currentUser.uid,
+      await runSafeSave(
+        context,
+        () => _userService.initiateAdminTransfer(
+          fromUid: myUid,
           fromUsername: currentUsername,
           toUid: targetUser.uid,
           toUsername: targetUser.username,
-        );
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Transfer invitation sent to ${targetUser.username}!'),
-              backgroundColor: Colors.amber.shade900,
-            ),
-          );
-        }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed to initiate transfer: $e'), backgroundColor: Colors.red),
-          );
-        }
-      }
+        ),
+        successMessage: 'Transfer invitation sent to ${targetUser.username}!',
+      );
     }
   }
 
   // --- TRASH RESTORE ---
   Future<void> _restoreBill(FestivalBillModel bill) async {
-    final currentUser = _authService.getCurrentUser();
-    final currentUsername = await _userService.getUsernameByUid(currentUser?.uid ?? '');
+    final me = context.read<CurrentUserProvider>();
 
-    try {
-      await _financeService.restoreFestivalBill(
+    await runSafeSave(
+      context,
+      () => _financeService.restoreFestivalBill(
         festivalId: bill.festivalId,
         billId: bill.id,
-        restoredBy: currentUser?.uid ?? '',
-        restoredByUsername: currentUsername,
-      );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Restored "${bill.title}" to active records'),
-            backgroundColor: Colors.green,
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to restore receipt: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    }
+        restoredBy: me.uidOrEmpty,
+        restoredByUsername: me.username,
+      ),
+      successMessage: 'Restored "${bill.title}" to active records',
+    );
   }
 
   // --- TRASH PERMANENT DELETE ---
@@ -220,28 +183,14 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with SingleTickerPr
     );
 
     if (confirmed == true && mounted) {
-      try {
-        await _financeService.permanentlyDeleteFestivalBill(
+      await runSafeSave(
+        context,
+        () => _financeService.permanentlyDeleteFestivalBill(
           festivalId: bill.festivalId,
           billId: bill.id,
-        );
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Permanently deleted "${bill.title}"'),
-            ),
-          );
-        }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Failed to delete receipt: $e'),
-              backgroundColor: Colors.red,
-            ),
-          );
-        }
-      }
+        ),
+        successMessage: 'Permanently deleted "${bill.title}"',
+      );
     }
   }
 
@@ -415,14 +364,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with SingleTickerPr
                           visualDensity: VisualDensity.compact,
                           padding: const EdgeInsets.symmetric(horizontal: 8),
                         ),
-                        onPressed: () async {
-                          await _userService.cancelAdminTransfer();
-                          if (mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Ownership transfer cancelled.')),
-                            );
-                          }
-                        },
+                        onPressed: () => runSafeSave(
+                          context,
+                          () => _userService.cancelAdminTransfer(),
+                          successMessage: 'Ownership transfer cancelled.',
+                        ),
                         child: const Text('Cancel', style: TextStyle(color: Colors.redAccent)),
                       ),
                     ],

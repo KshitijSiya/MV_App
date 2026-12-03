@@ -4,7 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mv_app/features/hub/models/member_contact_model.dart';
 import 'package:mv_app/features/hub/services/hub_service.dart';
-import 'package:mv_app/features/auth/services/auth_service.dart';
+import 'package:provider/provider.dart';
+import 'package:mv_app/core/constants/app_limits.dart';
+import 'package:mv_app/core/providers/current_user_provider.dart';
+import 'package:mv_app/core/services/safe_save.dart';
 import 'package:mv_app/features/auth/services/user_service.dart';
 import 'package:mv_app/features/auth/models/user_model.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -18,7 +21,6 @@ class MemberDirectoryScreen extends StatefulWidget {
 
 class _MemberDirectoryScreenState extends State<MemberDirectoryScreen> {
   final HubService _hubService = HubService();
-  final AuthService _authService = AuthService();
   final UserService _userService = UserService();
   String _searchQuery = '';
 
@@ -111,7 +113,7 @@ class _MemberDirectoryScreenState extends State<MemberDirectoryScreen> {
                 TextField(
                   controller: nameController,
                   textCapitalization: TextCapitalization.words,
-                  inputFormatters: [LengthLimitingTextInputFormatter(40)],
+                  inputFormatters: [LengthLimitingTextInputFormatter(AppLimits.maxContactNameLength)],
                   decoration: const InputDecoration(
                     labelText: 'Full Name *',
                     prefixIcon: Icon(Icons.person_outline),
@@ -123,7 +125,7 @@ class _MemberDirectoryScreenState extends State<MemberDirectoryScreen> {
                   keyboardType: TextInputType.phone,
                   inputFormatters: [
                     FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(10),
+                    LengthLimitingTextInputFormatter(AppLimits.phoneDigits),
                   ],
                   decoration: const InputDecoration(
                     labelText: 'Phone Number (10 digits) *',
@@ -228,6 +230,7 @@ class _MemberDirectoryScreenState extends State<MemberDirectoryScreen> {
                       }
 
                       // 2. Reassignment confirmation for unique titles (President, VP, Secretary, Treasurer)
+                      MemberContactModel? holderToReset;
                       final uniqueRoles = ['President', 'Vice President', 'Secretary', 'Treasurer'];
                       if (uniqueRoles.contains(selectedDesignation)) {
                         final existingHolder = currentList.where((m) =>
@@ -259,27 +262,32 @@ class _MemberDirectoryScreenState extends State<MemberDirectoryScreen> {
                           if (reassignConfirmed != true) {
                             return;
                           }
-
-                          // Reassign previous holder to Member
-                          await _hubService.updateMemberContact(existingHolder.id, {
-                            'designation': 'Member',
-                          });
+                          holderToReset = existingHolder;
                         }
                       }
 
+                      if (!ctx.mounted) return;
                       setDialogState(() {
                         isLoading = true;
                       });
 
-                      final currentUser = _authService.getCurrentUser();
+                      final uid = ctx.read<CurrentUserProvider>().uidOrEmpty;
+                      bool ok = false;
                       try {
+                        ok = await runSafeSave(ctx, () async {
+                        // Reassign previous holder to Member
+                        if (holderToReset != null) {
+                          await _hubService.updateMemberContact(holderToReset.id, {
+                            'designation': 'Member',
+                          });
+                        }
                         if (existingMember == null) {
                           final newMember = MemberContactModel(
                             id: '',
                             name: name,
                             phone: phone,
                             designation: selectedDesignation,
-                            createdBy: currentUser?.uid ?? '',
+                            createdBy: uid,
                             createdAt: DateTime.now(),
                             linkedUid: selectedLinkedUid,
                             linkedUsername: selectedLinkedUsername,
@@ -296,18 +304,15 @@ class _MemberDirectoryScreenState extends State<MemberDirectoryScreen> {
                             'linkedEmail': selectedLinkedEmail,
                           });
                         }
-
-                        if (ctx.mounted) Navigator.pop(ctx);
-                      } catch (e) {
-                        setDialogState(() {
-                          isLoading = false;
                         });
+                      } finally {
                         if (ctx.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Error saving contact: $e'), backgroundColor: Colors.red),
-                          );
+                          setDialogState(() {
+                            isLoading = false;
+                          });
                         }
                       }
+                      if (ok && ctx.mounted) Navigator.pop(ctx);
                     },
               child: isLoading
                   ? const SizedBox(
@@ -325,11 +330,9 @@ class _MemberDirectoryScreenState extends State<MemberDirectoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<String>(
-      stream: _authService.getUserRoleStream(),
-      builder: (context, roleSnap) {
-        final role = roleSnap.data ?? 'Viewer';
-        final isAdmin = role == 'Admin';
+    return Builder(
+      builder: (context) {
+        final isAdmin = context.watch<CurrentUserProvider>().isAdmin;
 
         return Scaffold(
           appBar: AppBar(
@@ -414,7 +417,7 @@ class _MemberDirectoryScreenState extends State<MemberDirectoryScreen> {
                         children: [
                           CircleAvatar(
                             radius: 22,
-                            backgroundColor: color.withOpacity(0.15),
+                            backgroundColor: color.withValues(alpha: 0.15),
                             child: Text(
                               member.name.isNotEmpty ? member.name[0].toUpperCase() : 'M',
                               style: TextStyle(
@@ -440,9 +443,9 @@ class _MemberDirectoryScreenState extends State<MemberDirectoryScreen> {
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                       decoration: BoxDecoration(
-                                        color: color.withOpacity(0.12),
+                                        color: color.withValues(alpha: 0.12),
                                         borderRadius: BorderRadius.circular(6),
-                                        border: Border.all(color: color.withOpacity(0.3)),
+                                        border: Border.all(color: color.withValues(alpha: 0.3)),
                                       ),
                                       child: Text(
                                         member.designation,
@@ -466,7 +469,7 @@ class _MemberDirectoryScreenState extends State<MemberDirectoryScreen> {
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                     decoration: BoxDecoration(
-                                      color: Colors.deepPurple.withOpacity(0.1),
+                                      color: Colors.deepPurple.withValues(alpha: 0.1),
                                       borderRadius: BorderRadius.circular(4),
                                     ),
                                     child: Row(
@@ -514,7 +517,7 @@ class _MemberDirectoryScreenState extends State<MemberDirectoryScreen> {
                                         currentList: allMembers,
                                       );
                                     } else if (val == 'delete') {
-                                      _hubService.deleteMemberContact(member.id);
+                                      runSafeSave(context, () => _hubService.deleteMemberContact(member.id));
                                     }
                                   },
                                   itemBuilder: (ctx) => const [

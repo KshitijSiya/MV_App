@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:mv_app/core/providers/current_user_provider.dart';
+import 'package:mv_app/core/services/safe_save.dart';
 import 'package:mv_app/features/finance/screens/dashboard_screen.dart';
-import 'package:mv_app/features/auth/services/auth_service.dart';
 import 'package:mv_app/features/auth/services/user_service.dart';
 
 class MainShell extends StatefulWidget {
@@ -12,7 +14,6 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   final UserService _userService = UserService();
-  final AuthService _authService = AuthService();
   bool _isPrompting = false;
   BuildContext? _dialogContext;
 
@@ -45,7 +46,7 @@ class _MainShellState extends State<MainShell> {
                     Navigator.pop(ctx);
                     _isPrompting = false;
                     _dialogContext = null;
-                    await _userService.declineAdminTransfer();
+                    await runSafeSave(context, () => _userService.declineAdminTransfer());
                   },
                   child: const Text('Decline', style: TextStyle(color: Colors.grey)),
                 ),
@@ -55,29 +56,15 @@ class _MainShellState extends State<MainShell> {
                     Navigator.pop(ctx);
                     _isPrompting = false;
                     _dialogContext = null;
-                    try {
-                      await _userService.acceptAdminTransfer(
+                    if (!mounted) return;
+                    await runSafeSave(
+                      context,
+                      () => _userService.acceptAdminTransfer(
                         newAdminUid: transfer.toUid,
                         oldAdminUid: transfer.fromUid,
-                      );
-                      if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('🎉 Congratulations! You are now the Admin.'),
-                            backgroundColor: Colors.green,
-                          ),
-                        );
-                      }
-                    } catch (e) {
-                      if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(e.toString().replaceAll('Exception: ', '')),
-                            backgroundColor: Colors.red,
-                          ),
-                        );
-                      }
-                    }
+                      ),
+                      successMessage: '🎉 Congratulations! You are now the Admin.',
+                    );
                   },
                   child: const Text('Accept & Become Admin'),
                 ),
@@ -112,7 +99,7 @@ class _MainShellState extends State<MainShell> {
 
   @override
   Widget build(BuildContext context) {
-    final currentUid = _authService.getCurrentUser()?.uid ?? '';
+    final currentUid = context.select<CurrentUserProvider, String>((u) => u.uidOrEmpty);
 
     return Scaffold(
       body: StreamBuilder<AdminTransferModel?>(

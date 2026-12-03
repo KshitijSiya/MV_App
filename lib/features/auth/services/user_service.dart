@@ -1,6 +1,7 @@
 // lib/features/auth/services/user_service.dart
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:mv_app/core/services/safe_save.dart';
 import 'package:mv_app/features/auth/models/user_model.dart';
 
 /// Service to fetch and manage user data from Firestore
@@ -72,21 +73,16 @@ class UserService {
   /// Update user role in Firestore (Admin only)
   /// Used by Admin Panel to promote/demote users
   Future<void> updateUserRole(String uid, String newRole) async {
-    final currentUid = _firestore.app.options.projectId; // test fallback
     final currentUserDoc = await _firestore.collection('users').doc(uid).get();
     if (!currentUserDoc.exists) {
-      throw Exception('Target user not found.');
+      throw const SafeSaveException('That user no longer exists.');
     }
 
-    try {
-      await _firestore.collection('users').doc(uid).update({
-        'role': newRole,
-      });
-      // Invalidate cache so next fetch gets fresh data
-      _usernameCache.remove(uid);
-    } catch (e) {
-      throw Exception('Error updating user role: $e');
-    }
+    await _firestore.collection('users').doc(uid).update({
+      'role': newRole,
+    });
+    // Invalidate cache so next fetch gets fresh data
+    _usernameCache.remove(uid);
   }
 
   /// Get all users (for Admin Panel)
@@ -136,7 +132,7 @@ class UserService {
   }) async {
     final caller = await getUserByUid(fromUid);
     if (caller?.role != 'Admin') {
-      throw Exception('Permission denied. Only the active Admin can transfer ownership.');
+      throw const SafeSaveException('Only the active Admin can transfer ownership.');
     }
 
     await _firestore.collection('app_config').doc('admin_transfer').set({
@@ -161,11 +157,11 @@ class UserService {
     // 0. Verify the transfer request actually still exists in Firestore
     final transferDoc = await _firestore.collection('app_config').doc('admin_transfer').get();
     if (!transferDoc.exists) {
-      throw Exception('This transfer request is no longer valid or was cancelled by the owner.');
+      throw const SafeSaveException('This transfer request is no longer valid or was cancelled by the owner.');
     }
     final data = transferDoc.data() ?? {};
     if (data['toUid'] != newAdminUid || data['fromUid'] != oldAdminUid) {
-      throw Exception('Transfer request mismatch or invalid.');
+      throw const SafeSaveException('This transfer request is no longer valid.');
     }
 
     final batch = _firestore.batch();

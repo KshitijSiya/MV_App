@@ -4,6 +4,8 @@
 import 'dart:typed_data';
 import 'package:cloudinary_public/cloudinary_public.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:mv_app/core/constants/app_limits.dart';
+import 'package:mv_app/core/services/safe_save.dart';
 
 class StorageService {
   // Replace these strings with YOUR values from the Cloudinary Dashboard
@@ -11,7 +13,6 @@ class StorageService {
   final String _uploadPreset = 'mv_app_preset'; 
 
   late final CloudinaryPublic _cloudinary;
-  final ImagePicker _imagePicker = ImagePicker();
 
   StorageService() {
     _cloudinary = CloudinaryPublic(_cloudName, _uploadPreset, cache: false);
@@ -32,22 +33,6 @@ class StorageService {
     );
   }
 
-  /// Picks a memory image from the user's gallery (higher quality).
-  Future<XFile?> pickMemoryImage() async {
-    try {
-      final XFile? file = await _imagePicker.pickImage(
-        source: ImageSource.gallery,
-        imageQuality: 88, // Better quality for memories
-        maxWidth: 1920,   // Full HD width
-        maxHeight: 1920,
-      );
-      return file;
-    } catch (e) {
-      print('Error picking memory image: $e');
-      return null;
-    }
-  }
-
   /// Uploads the receipt to Cloudinary.
   /// [file] is the image file.
   /// [billId] is used for the folder/tag (optional, but good for organization).
@@ -55,9 +40,9 @@ class StorageService {
     try {
       Uint8List bytes = await file.readAsBytes();
 
-      // Hard 2MB limit safeguard after compression
-      if (bytes.lengthInBytes > 2 * 1024 * 1024) {
-        throw Exception("Image is too large to upload (> 2MB).");
+      // Final safety net; the picker already checks this (CONVENTIONS §1).
+      if (bytes.lengthInBytes > AppLimits.maxImageBytes) {
+        throw const SafeSaveException(AppLimits.imageTooLargeMessage);
       }
 
       CloudinaryResponse response = await _cloudinary.uploadFile(
@@ -81,9 +66,9 @@ class StorageService {
     try {
       Uint8List bytes = await file.readAsBytes();
 
-      // Hard 2MB limit safeguard after compression
-      if (bytes.lengthInBytes > 2 * 1024 * 1024) {
-        throw Exception("Image is too large to upload (> 2MB).");
+      // Final safety net; the picker already checks this (CONVENTIONS §1).
+      if (bytes.lengthInBytes > AppLimits.maxImageBytes) {
+        throw const SafeSaveException(AppLimits.imageTooLargeMessage);
       }
 
       CloudinaryResponse response = await _cloudinary.uploadFile(

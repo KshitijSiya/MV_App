@@ -66,7 +66,8 @@ Old v2 collections (`bill_categories`, top-level `funds`, `bill_logs`, `shopping
 ## 2. Screens and who owns what
 | Screen / file | What it does |
 |---|---|
-| `main.dart` | Firebase init (App Check debug provider on mobile only), themes, web frame (max width 600), `UpdateChecker` → `AuthGate` |
+| `main.dart` | Firebase init (App Check debug provider on mobile only), themes, web frame (max width 600), `UpdateChecker` → `AuthGate`. Registers `ThemeProvider` and `CurrentUserProvider` |
+| `core/providers/current_user_provider.dart` | Follows sign-in; opens **one** listener on `users/{uid}`; exposes uid, username, email, role, createdAt, `isLoaded`, `isAdmin`, `canWrite`. Every screen reads the role from here |
 | `core/widgets/update_checker.dart` + `core/services/update_service.dart` | Reads `app_config/settings`; soft or forced update prompt |
 | `features/auth/auth_gate.dart` | Not signed in → Login; signed in but unverified → VerifyEmail; else MainShell |
 | `features/shell/screens/main_shell.dart` | Listens to `app_config/admin_transfer` and shows the accept/decline dialog to the named user; body = Dashboard |

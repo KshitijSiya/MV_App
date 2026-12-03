@@ -1,8 +1,14 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:mv_app/core/constants/app_limits.dart';
+import 'package:mv_app/core/providers/current_user_provider.dart';
+import 'package:mv_app/core/services/safe_save.dart';
+import 'package:mv_app/core/widgets/async_action_button.dart';
+import 'package:mv_app/core/widgets/budget_summary_card.dart';
+import 'package:mv_app/features/finance/utils/budget.dart';
 import 'package:mv_app/core/services/update_service.dart';
 import 'package:mv_app/features/finance/models/festival_model.dart';
 import 'package:mv_app/features/finance/models/festival_fund_model.dart';
@@ -10,8 +16,6 @@ import 'package:mv_app/features/finance/models/festival_bill_model.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
 import 'package:mv_app/features/finance/services/export_service.dart';
 import 'package:mv_app/core/utils/file_saver.dart' as saver;
-import 'package:mv_app/features/auth/services/auth_service.dart';
-import 'package:mv_app/features/auth/models/user_model.dart';
 import 'package:mv_app/features/more/screens/profile_screen.dart';
 import 'package:mv_app/features/finance/screens/festival_hub_screen.dart';
 import 'package:mv_app/core/utils/loading_messages.dart';
@@ -29,21 +33,19 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   final FinanceService _financeService = FinanceService();
-  final AuthService _authService = AuthService();
-  
+
   bool _showWebBanner = true;
   late int _selectedYear;
   final List<int> _availableYears = [];
-  final NumberFormat _currencyFormat = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
 
   @override
   void initState() {
     super.initState();
     _selectedYear = DateTime.now().year;
-    // Dynamic Years: 2025 up to (Current Year + 1)
+    // Dynamic Years: first year up to (Current Year + 1) (D20)
     final int currentYear = DateTime.now().year;
     final int maxYear = currentYear + 1;
-    for (int y = 2025; y <= maxYear; y++) {
+    for (int y = AppLimits.firstYear; y <= maxYear; y++) {
       _availableYears.add(y);
     }
     if (!_availableYears.contains(_selectedYear)) {
@@ -76,9 +78,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final TextEditingController nameController = TextEditingController();
     String selectedIcon = 'event';
     bool isLoading = false;
-    final currentUser = _authService.getCurrentUser();
-    
-    if (currentUser == null) return;
+    final uid = context.read<CurrentUserProvider>().uid;
+
+    if (uid == null) return;
 
     showDialog(
       context: context,
@@ -98,7 +100,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         labelText: 'Festival Name',
                         hintText: 'e.g. Ganpati Festival',
                       ),
-                      inputFormatters: [LengthLimitingTextInputFormatter(30)],
+                      inputFormatters: [LengthLimitingTextInputFormatter(AppLimits.maxNameLength)],
                       autofocus: true,
                     ),
                     const SizedBox(height: 16),
@@ -128,7 +130,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               border: Border.all(
                                 color: isSelected
                                     ? Theme.of(context).colorScheme.primary
-                                    : Colors.grey.withOpacity(0.3),
+                                    : Colors.grey.withValues(alpha: 0.3),
                                 width: isSelected ? 2 : 1,
                               ),
                             ),
@@ -155,24 +157,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   onPressed: isLoading
                       ? null
                       : () async {
-                          if (nameController.text.isNotEmpty) {
-                            setDialogState(() {
-                              isLoading = true;
-                            });
-
-                            await _financeService.addFestival(
-                              name: nameController.text.trim(),
-                              year: _selectedYear,
-                              type: 'simple',
-                              startDate: DateTime.now(),
-                              endDate: DateTime.now().add(const Duration(days: 7)),
-                              createdBy: currentUser.uid,
-                              iconName: selectedIcon,
+                          if (nameController.text.trim().isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Please enter a festival name.')),
                             );
-
-                            if (ctx.mounted) {
-                              Navigator.of(ctx).pop();
-                            }
+                            return;
+                          }
+                          setDialogState(() {
+                            isLoading = true;
+                          });
+                          bool ok = false;
+                          try {
+                            ok = await runSafeSave(
+                              context,
+                              () => _financeService.addFestival(
+                                name: nameController.text.trim(),
+                                year: _selectedYear,
+                                type: 'simple',
+                                startDate: DateTime.now(),
+                                endDate: DateTime.now().add(const Duration(days: 7)),
+                                createdBy: uid,
+                                iconName: selectedIcon,
+                              ),
+                            );
+                          } finally {
+                            if (ctx.mounted) setDialogState(() => isLoading = false);
+                          }
+                          if (ok && ctx.mounted) {
+                            Navigator.of(ctx).pop();
                           }
                         },
                   child: isLoading
@@ -213,7 +225,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       decoration: const InputDecoration(
                         labelText: 'Festival Name',
                       ),
-                      inputFormatters: [LengthLimitingTextInputFormatter(30)],
+                      inputFormatters: [LengthLimitingTextInputFormatter(AppLimits.maxNameLength)],
                     ),
                     const SizedBox(height: 16),
                     const Text('Choose Festival Icon:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
@@ -240,7 +252,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               border: Border.all(
                                 color: isSelected
                                     ? Theme.of(context).colorScheme.primary
-                                    : Colors.grey.withOpacity(0.3),
+                                    : Colors.grey.withValues(alpha: 0.3),
                                 width: isSelected ? 2 : 1,
                               ),
                             ),
@@ -267,20 +279,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   onPressed: isLoading
                       ? null
                       : () async {
-                          if (nameController.text.isNotEmpty) {
-                            setDialogState(() {
-                              isLoading = true;
-                            });
-
-                            await _financeService.updateFestival(
-                              festivalId: festival.id,
-                              newName: nameController.text.trim(),
-                              iconName: selectedIcon,
+                          if (nameController.text.trim().isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Please enter a festival name.')),
                             );
-
-                            if (ctx.mounted) {
-                              Navigator.of(ctx).pop();
-                            }
+                            return;
+                          }
+                          setDialogState(() {
+                            isLoading = true;
+                          });
+                          bool ok = false;
+                          try {
+                            ok = await runSafeSave(
+                              context,
+                              () => _financeService.updateFestival(
+                                festivalId: festival.id,
+                                newName: nameController.text.trim(),
+                                iconName: selectedIcon,
+                              ),
+                            );
+                          } finally {
+                            if (ctx.mounted) setDialogState(() => isLoading = false);
+                          }
+                          if (ok && ctx.mounted) {
+                            Navigator.of(ctx).pop();
                           }
                         },
                   child: isLoading
@@ -410,31 +432,37 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   onPressed: (isCloning || isLoadingFestivals || selectedToClone.isEmpty)
                       ? null
                       : () async {
+                          final uid = context.read<CurrentUserProvider>().uid;
+                          if (uid == null) return;
                           setDialogState(() {
                             isCloning = true;
                           });
-                          
-                          final currentUser = _authService.getCurrentUser();
-                          if (currentUser != null) {
-                            for (var oldFest in selectedToClone) {
-                              // Skip if festival with the exact same name already exists in current year
-                              if (currentFestivals.any((f) => f.name.toLowerCase() == oldFest.name.toLowerCase())) {
-                                continue;
-                              }
 
-                              await _financeService.addFestival(
-                                name: oldFest.name,
-                                year: _selectedYear,
-                                type: oldFest.type,
-                                // Default dates starting today for 7 days
-                                startDate: DateTime.now(),
-                                endDate: DateTime.now().add(const Duration(days: 7)),
-                                createdBy: currentUser.uid,
-                              );
-                            }
+                          bool ok = false;
+                          try {
+                            ok = await runSafeSave(context, () async {
+                              for (var oldFest in selectedToClone) {
+                                // Skip if festival with the exact same name already exists in current year
+                                if (currentFestivals.any((f) => f.name.toLowerCase() == oldFest.name.toLowerCase())) {
+                                  continue;
+                                }
+
+                                await _financeService.addFestival(
+                                  name: oldFest.name,
+                                  year: _selectedYear,
+                                  type: oldFest.type,
+                                  // Default dates starting today for 7 days
+                                  startDate: DateTime.now(),
+                                  endDate: DateTime.now().add(const Duration(days: 7)),
+                                  createdBy: uid,
+                                );
+                              }
+                            });
+                          } finally {
+                            if (ctx.mounted) setDialogState(() => isCloning = false);
                           }
-                          
-                          if (ctx.mounted) {
+
+                          if (ok && ctx.mounted) {
                             Navigator.of(ctx).pop();
                           }
                         },
@@ -705,67 +733,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return StreamBuilder<List<FestivalBillModel>>(
           stream: _financeService.getAllBillsStream(_selectedYear),
           builder: (context, billsSnapshot) {
-            
             if (fundsSnapshot.connectionState == ConnectionState.waiting ||
                 billsSnapshot.connectionState == ConnectionState.waiting) {
                return const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator()));
             }
 
-            final funds = fundsSnapshot.data ?? [];
-            final bills = billsSnapshot.data ?? [];
-
-            final double totalFunds = funds.fold(0.0, (sum, f) => sum + f.amount);
-            
-            final double cashSpent = bills
-                .where((b) => !b.isReimbursement)
-                .fold(0.0, (sum, b) => sum + b.totalAmount);
-                
-            final double pendingDues = bills
-                .where((b) => b.isReimbursement)
-                .fold(0.0, (sum, b) => sum + b.totalAmount);
-                
-            final double currentBalance = totalFunds - cashSpent;
-
-            return Card(
-              margin: const EdgeInsets.all(16),
-              elevation: 2,
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  gradient: LinearGradient(
-                    colors: [
-                      Theme.of(context).colorScheme.primaryContainer.withOpacity(0.4),
-                      Theme.of(context).colorScheme.surface,
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  )
-                ),
-                padding: const EdgeInsets.all(16.0),
-                child: Column(
-                  children: [
-                    Text('Yearly Budget $_selectedYear', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      children: [
-                        _buildSummaryColumn(_currencyFormat.format(totalFunds), 'Total Funds'),
-                        _buildSummaryColumn(_currencyFormat.format(currentBalance), 'Cash Balance', isBalance: true),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    const Divider(),
-                    const SizedBox(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      children: [
-                        _buildSummaryColumn(_currencyFormat.format(cashSpent), 'Cash Spent'),
-                        _buildSummaryColumn(_currencyFormat.format(pendingDues), 'To Be Paid', isColorRed: true),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
+            return BudgetSummaryCard(
+              summary: computeBudget(billsSnapshot.data ?? [], fundsSnapshot.data ?? []),
+              title: 'Yearly Budget $_selectedYear',
+              tintOpacity: 0.4,
             );
           },
         );
@@ -773,26 +749,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _buildSummaryColumn(String amount, String label, {bool isBalance = false, bool isColorRed = false}) {
-    Color amountColor = Theme.of(context).colorScheme.onSurface;
-    if (isBalance) {
-      final double balanceValue = double.tryParse(amount.replaceAll(RegExp(r'[₹,]'), '')) ?? 0;
-      amountColor = balanceValue >= 0 ? Colors.green : Colors.red;
-    } else if (isColorRed) {
-      amountColor = Colors.red;
-    }
-
-    return Column(
-      children: [
-        Text(amount, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: amountColor)),
-        const SizedBox(height: 4),
-        Text(label, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
+    final user = context.watch<CurrentUserProvider>();
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
@@ -841,12 +800,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
             icon: const Icon(Icons.ios_share),
             onPressed: _showExportDialog,
           ),
-          StreamBuilder<UserModel?>(
-            stream: _authService.getCurrentUserStream(),
-            builder: (context, snapshot) {
-              final userModel = snapshot.data;
-              if (userModel == null) return const SizedBox.shrink();
-              
+          Builder(
+            builder: (context) {
+              if (!user.isLoaded) return const SizedBox.shrink();
+
               return Padding(
                 padding: const EdgeInsets.only(right: 8.0),
                 child: IconButton(
@@ -863,7 +820,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     radius: 16,
                     backgroundColor: Theme.of(context).colorScheme.primaryContainer,
                     child: Text(
-                      userModel.username.isNotEmpty ? userModel.username[0].toUpperCase() : 'U',
+                      user.username.isNotEmpty ? user.username[0].toUpperCase() : 'U',
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
@@ -1012,7 +969,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                           Container(
                                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                             decoration: BoxDecoration(
-                                              color: Theme.of(context).colorScheme.primary.withOpacity(0.15),
+                                              color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.15),
                                               borderRadius: BorderRadius.circular(4),
                                             ),
                                             child: Row(
@@ -1037,18 +994,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   ],
                                 ),
                               ),
-                              StreamBuilder<String>(
-                                stream: _authService.getUserRoleStream(),
-                                builder: (context, roleSnap) {
-                                  if (roleSnap.data == 'Admin') {
+                              Builder(
+                                builder: (context) {
+                                  if (user.isAdmin) {
                                     return PopupMenuButton<String>(
                                       onSelected: (val) {
                                         if (val == 'edit') {
                                           _showEditFestivalDialog(festival);
                                         } else if (val == 'pin') {
-                                          _financeService.togglePinFestival(
-                                            festivalId: festival.id,
-                                            isPinned: !festival.isPinned,
+                                          runSafeSave(
+                                            context,
+                                            () => _financeService.togglePinFestival(
+                                              festivalId: festival.id,
+                                              isPinned: !festival.isPinned,
+                                            ),
                                           );
                                         } else if (val == 'delete') {
                                           _showDeleteFestivalConfirmation(festival);
@@ -1103,14 +1062,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         ],
       ),
-      floatingActionButton: StreamBuilder<String>(
-        stream: _authService.getUserRoleStream(),
-        builder: (context, roleSnapshot) {
-          if (roleSnapshot.connectionState == ConnectionState.waiting) {
+      floatingActionButton: Builder(
+        builder: (context) {
+          // Hidden until the role has loaded (no flashing + button), CONVENTIONS §7.
+          if (!user.isLoaded) {
             return const SizedBox.shrink();
           }
           // Only show FABs if user is Admin
-          if (roleSnapshot.hasData && roleSnapshot.data == 'Admin') {
+          if (user.isAdmin) {
             return StreamBuilder<List<FestivalModel>>(
               stream: _financeService.getFestivalsStream(_selectedYear),
               builder: (context, festSnapshot) {
@@ -1120,7 +1079,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 }
 
                 final festivals = festSnapshot.data ?? [];
-                final showClone = _selectedYear > 2024;
+                final showClone = _selectedYear >= AppLimits.firstYear;
 
                 return Row(
                   mainAxisAlignment: MainAxisAlignment.end,
@@ -1246,10 +1205,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.primaryContainer.withOpacity(0.35),
+        color: Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.35),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: Theme.of(context).colorScheme.primary.withOpacity(0.3),
+          color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.3),
         ),
       ),
       child: Row(
@@ -1312,18 +1271,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Cancel'),
           ),
-          FilledButton(
+          AsyncActionButton(
+            label: 'Delete',
+            filled: true,
             style: FilledButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () async {
-              Navigator.pop(ctx);
-              await _financeService.deleteFestival(festivalId: festival.id);
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Deleted "${festival.name}"')),
-                );
-              }
+              final ok = await runSafeSave(
+                ctx,
+                () => _financeService.deleteFestival(festivalId: festival.id),
+                successMessage: 'Deleted "${festival.name}"',
+              );
+              if (ok && ctx.mounted) Navigator.pop(ctx);
             },
-            child: const Text('Delete'),
           ),
         ],
       ),

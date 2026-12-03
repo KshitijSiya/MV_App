@@ -1,11 +1,9 @@
+import 'package:mv_app/core/constants/app_limits.dart';
 import 'package:mv_app/features/finance/models/festival_bill_model.dart';
 
 /// Centralized permission/RBAC logic for Finance module
 /// Checks if user can perform actions based on role, ownership, and time window
 class PermissionService {
-  // 5-minute edit window (owner decision D5)
-  static const int editWindowMinutes = 5;
-
   /// Check if user can edit a bill
   /// Rules:
   /// - Admin: Always can edit (anytime)
@@ -30,7 +28,7 @@ class PermissionService {
     // Member/Creator can edit only within time window
     if (currentUserRole == 'Member' && bill.createdBy == currentUserUid) {
       final elapsed = DateTime.now().difference(bill.createdAt);
-      return elapsed.inMinutes < editWindowMinutes;
+      return elapsed.inMinutes < AppLimits.editWindowMinutes;
     }
 
     // Others cannot edit
@@ -61,7 +59,7 @@ class PermissionService {
     // Member/Creator can delete only within time window
     if (currentUserRole == 'Member' && bill.createdBy == currentUserUid) {
       final elapsed = DateTime.now().difference(bill.createdAt);
-      return elapsed.inMinutes < editWindowMinutes;
+      return elapsed.inMinutes < AppLimits.editWindowMinutes;
     }
 
     // Others cannot delete
@@ -85,7 +83,7 @@ class PermissionService {
 
     if (currentUserRole == 'Member' && fund.createdBy == currentUserUid) {
       final elapsed = DateTime.now().difference(fund.createdAt);
-      return elapsed.inMinutes < editWindowMinutes;
+      return elapsed.inMinutes < AppLimits.editWindowMinutes;
     }
 
     return false;
@@ -108,7 +106,7 @@ class PermissionService {
 
     if (currentUserRole == 'Member' && fund.createdBy == currentUserUid) {
       final elapsed = DateTime.now().difference(fund.createdAt);
-      return elapsed.inMinutes < editWindowMinutes;
+      return elapsed.inMinutes < AppLimits.editWindowMinutes;
     }
 
     return false;
@@ -140,7 +138,23 @@ class PermissionService {
   /// Returns -1 if already expired
   static int getRemainingEditMinutes(DateTime createdAt) {
     final elapsed = DateTime.now().difference(createdAt);
-    final remainingMinutes = editWindowMinutes - elapsed.inMinutes;
+    final remainingMinutes = AppLimits.editWindowMinutes - elapsed.inMinutes;
     return remainingMinutes > 0 ? remainingMinutes : -1;
+  }
+
+  /// Can the user edit or delete a hub item (to-do group, note, vendor, memory)?
+  /// - Admin: always
+  /// - Member: their own item, within [AppLimits.hubCreatorWindow] (1 hour, D6)
+  /// - Viewer: never
+  static bool canManageHubItem({
+    required String createdBy,
+    required DateTime createdAt,
+    required String currentUserUid,
+    required String currentUserRole,
+  }) {
+    if (currentUserRole == 'Admin') return true;
+    if (currentUserRole != 'Member') return false;
+    if (currentUserUid.isEmpty || createdBy != currentUserUid) return false;
+    return DateTime.now().difference(createdAt) < AppLimits.hubCreatorWindow;
   }
 }

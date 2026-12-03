@@ -9,10 +9,10 @@ Some rules depend on shared code that a later task builds. Those are marked *(fr
 ## 1. Photos and compression
 - **Receipts:** max 1280 × 1280 px, JPEG quality 80. **Memories:** max 1920 × 1920 px, quality 88.
 - **Limit: 2 MB after compression, checked right after picking**, before the user fills in anything else. Message: *"Photo is too large (over 2 MB). Please pick a smaller one."*
-- One shared picker widget handles camera/gallery, compression, the size check, preview and removing a photo. *(from T03: `lib/core/widgets/receipt_image_picker.dart`)*
+- One shared picker widget handles camera/gallery, compression, the size check, preview and removing a photo. *(from T03: `lib/core/widgets/receipt_image_picker.dart`: `pickPhoto()` with an `ImagePreset`, and the `ReceiptImagePicker` widget)*
 - Show Cloudinary photos only through the shared cached image widget (`cached_network_image`; kept 30 days, at most 200 files). Ask Cloudinary for a sized version with `StorageService.getOptimizedImageUrl`. *(from T05)*
 - Never upload originals. Never upload the same photo twice for one save.
-- Photos are uploaded to Cloudinary **before** the Firestore save. If the save then fails, the leftover photo is accepted (it can't be deleted on the free plan; see FUTURE).
+- Photos are uploaded to Cloudinary **before** the Firestore save, as a **separate step** with `runSafeUpload` (its own longer timeout, `AppLimits.uploadTimeout`). The Firestore save starts only after the upload succeeded, so a slow upload can never time out a save that then completes in the background. If the save then fails, the leftover photo is accepted (it can't be deleted on the free plan; see FUTURE).
 - The app never deletes Cloudinary photos.
 
 ## 2. Saving data (the safe-save helper) *(from T03; online-only from T05)*
@@ -28,7 +28,8 @@ Every create, update or delete goes through `runSafeSave` in `lib/core/services/
    - *Something went wrong, please try again*
 
 Also:
-- Dialogs disable their buttons while saving and close only on success.
+- Dialogs disable their buttons while saving and close only on success. Use `AsyncActionButton` (`lib/core/widgets/async_action_button.dart`) for the save button, or a loading flag reset in `finally`.
+- To show a specific message from inside a save, throw `SafeSaveException('…')`; any other error gets one of the plain messages below.
 - Validation messages appear for empty required fields. A button that silently does nothing is a bug.
 
 ## 3. Offline behaviour *(from T05)*
@@ -75,7 +76,7 @@ Also:
   - Don't open new role streams on screens.
   - Don't look up the current user's own username again.
 - **Until the role has loaded, show the most restrictive UI.** No + buttons, no menus. This prevents the "+ button flashes for a second" bug.
-- Permission logic lives in `PermissionService` (and the provider). Screens ask it; they don't repeat the rules.
+- Permission logic lives in `PermissionService` (and the provider). Screens ask it; they don't repeat the rules. Hub items use `PermissionService.canManageHubItem`.
 - **Every permission in the UI must also be enforced in `firestore.rules`** *(from T12)*. When you add a feature that writes data, update the rules in the same task.
 - Current matrix:
   - **Admin:** everything.
@@ -109,11 +110,12 @@ Also:
 
 ## 10. Reuse before you write
 Check `lib/core` first. Shared pieces:
-- `receipt_image_picker`
-- `budget_summary_card` + `computeBudget`
-- `vendor_tile`
+- `receipt_image_picker` (`pickPhoto`, `ReceiptImagePicker`)
+- `budget_summary_card` + `computeBudget` (`lib/features/finance/utils/budget.dart`)
+- `vendor_tile` (+ `showAddVendorDialog` in `lib/features/hub/widgets/add_vendor_dialog.dart`)
 - `date_picker_field`
-- `safe_save`
+- `safe_save` (`runSafeSave`, `runSafeUpload`, `SafeSaveException`, `FestivalLockedException`)
+- `async_action_button`
 - `current_user_provider`
 - `app_limits`
 - `empty_states`

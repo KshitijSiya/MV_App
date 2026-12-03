@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:mv_app/core/providers/current_user_provider.dart';
 import 'package:mv_app/core/services/update_service.dart';
 import 'package:mv_app/features/auth/services/auth_service.dart';
-import 'package:mv_app/features/auth/models/user_model.dart';
 import 'package:mv_app/features/more/providers/theme_provider.dart';
 import 'package:mv_app/features/hub/screens/global_vendors_screen.dart';
 import 'package:mv_app/features/hub/screens/member_directory_screen.dart';
@@ -67,16 +67,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
       appBar: AppBar(
         title: const Text('Profile & Settings'),
       ),
-      body: StreamBuilder<UserModel?>(
-        stream: _authService.getCurrentUserStream(),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          final user = snapshot.data;
-          if (user == null) {
+      body: Builder(
+        builder: (context) {
+          final user = context.watch<CurrentUserProvider>();
+          if (user.uid == null) {
             return const Center(child: Text('Not logged in'));
+          }
+          if (!user.isLoaded) {
+            return const Center(child: CircularProgressIndicator());
           }
 
           return ListView(
@@ -87,7 +85,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               const SizedBox(height: 24),
 
               // Admin Panel (Admins only)
-              if (user.role == 'Admin') ...[
+              if (user.isAdmin) ...[
                 _buildAdminPanelSection(),
                 const SizedBox(height: 24),
               ],
@@ -132,7 +130,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _buildProfileSection(UserModel user) {
+  Widget _buildProfileSection(CurrentUserProvider user) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -169,7 +167,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                         decoration: BoxDecoration(
-                          color: _getRoleColor(user.role).withOpacity(0.2),
+                          color: _getRoleColor(user.role).withValues(alpha: 0.2),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
@@ -194,7 +192,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             _buildProfileRow(
               Icons.calendar_today,
               'Member since',
-              DateFormat('MMM dd, yyyy').format(user.createdAt),
+              user.createdAt != null ? DateFormat('MMM dd, yyyy').format(user.createdAt!) : '-',
             ),
           ],
         ),

@@ -63,4 +63,4 @@ Each session adds a line here when the owner does something outside the code (Fi
 | Date | Task | Action |
 |---|---|---|
 | 2026-12 | (review) | Deleted the 4 old v2 composite indexes; kept `bills` collection-group (isDeleted, year). |
-| 2026-12-03 | T01 | Scripts built and round-trip tested on the Firestore emulator. **Owner to do:** generate the service-account key (kept outside the repo), run the first `npm run backup`, check counts against the console, dry-run restore it, and copy the folder to private Drive. Replace this line with the date once done. |
+| 2026-12-04 | T01 | Generated the service-account key (kept outside the repo, path in user env var `MV_SA_KEY`). First backup taken (270 documents), dry-run restore checked, folder copied to private Google Drive. |

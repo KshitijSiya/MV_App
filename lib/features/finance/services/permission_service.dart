@@ -3,7 +3,7 @@ import 'package:mv_app/features/finance/models/festival_bill_model.dart';
 /// Centralized permission/RBAC logic for Finance module
 /// Checks if user can perform actions based on role, ownership, and time window
 class PermissionService {
-  // Edit/Delete time window: 5 minutes for testing (change to 60 before APK release)
+  // 5-minute edit window (owner decision D5)
   static const int editWindowMinutes = 5;
 
   /// Check if user can edit a bill

@@ -7,7 +7,6 @@ import 'package:mv_app/core/services/update_service.dart';
 import 'package:mv_app/features/finance/models/festival_model.dart';
 import 'package:mv_app/features/finance/models/festival_fund_model.dart';
 import 'package:mv_app/features/finance/models/festival_bill_model.dart';
-import 'package:mv_app/features/finance/models/bill_model.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
 import 'package:mv_app/features/finance/services/export_service.dart';
 import 'package:mv_app/core/utils/file_saver.dart' as saver;
@@ -703,7 +702,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return StreamBuilder<List<FestivalFundModel>>(
       stream: _financeService.getAllFestivalFundsStream(_selectedYear),
       builder: (context, fundsSnapshot) {
-        return StreamBuilder<List<BillModel>>(
+        return StreamBuilder<List<FestivalBillModel>>(
           stream: _financeService.getAllBillsStream(_selectedYear),
           builder: (context, billsSnapshot) {
             

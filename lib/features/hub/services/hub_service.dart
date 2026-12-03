@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:mv_app/core/constants/app_limits.dart';
 import 'package:mv_app/features/hub/models/vendor_model.dart';
 import 'package:mv_app/features/hub/models/member_contact_model.dart';
 import 'package:mv_app/features/hub/models/note_model.dart';
@@ -186,7 +187,6 @@ class HubService {
   }
 
   // ===== MEMORIES =====
-  static const int maxMemories = 2; // Updated from 4 to 2
 
   Stream<List<MemoryModel>> getMemoriesStream(String festivalId) {
     return _firestore
@@ -206,7 +206,7 @@ class HubService {
         .doc(festivalId)
         .collection('memories')
         .get();
-    return snapshot.docs.length < maxMemories;
+    return snapshot.docs.length < AppLimits.maxMemories;
   }
 
   Future<void> addMemory({

@@ -1,13 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+import 'package:mv_app/core/constants/app_limits.dart';
+import 'package:mv_app/core/providers/current_user_provider.dart';
+import 'package:mv_app/core/services/safe_save.dart';
+import 'package:mv_app/core/widgets/async_action_button.dart';
+import 'package:mv_app/core/widgets/budget_summary_card.dart';
+import 'package:mv_app/features/finance/utils/budget.dart';
 import 'package:mv_app/features/finance/models/festival_model.dart';
 import 'package:mv_app/features/finance/models/festival_bill_model.dart';
 import 'package:mv_app/features/finance/models/festival_fund_model.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
 import 'package:mv_app/features/finance/services/permission_service.dart';
-import 'package:mv_app/features/auth/services/auth_service.dart';
-import 'package:mv_app/features/auth/models/user_model.dart';
 import 'package:mv_app/features/finance/screens/add_bill_screen.dart';
 import 'package:mv_app/features/finance/screens/bill_details_screen.dart';
 import 'package:mv_app/features/more/screens/profile_screen.dart';
@@ -24,7 +29,6 @@ class FestivalHubScreen extends StatefulWidget {
 
 class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTickerProviderStateMixin {
   final FinanceService _financeService = FinanceService();
-  final AuthService _authService = AuthService();
   final NumberFormat _currencyFormat = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
 
   late TabController _tabController;
@@ -72,7 +76,7 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
   }
 
   // --- Add Fund Dialog ---
-  void _showAddFundDialog(double currentCashBalance) {
+  void _showAddFundDialog(int currentCashBalance) {
     if (_currentFestival == null) return;
     
     final TextEditingController amountController = TextEditingController();
@@ -101,7 +105,7 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                                 icon: const Icon(Icons.bolt, color: Colors.amber),
                                 tooltip: 'Autofill remaining balance',
                                 onPressed: () {
-                                  amountController.text = currentCashBalance.toInt().toString();
+                                  amountController.text = currentCashBalance.toString();
                                 },
                               )
                             : null,
@@ -109,7 +113,7 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                       keyboardType: TextInputType.number,
                       inputFormatters: [
                         FilteringTextInputFormatter.digitsOnly,
-                        LengthLimitingTextInputFormatter(7),
+                        LengthLimitingTextInputFormatter(AppLimits.maxAmountDigits),
                       ],
                       autofocus: true,
                     ),
@@ -129,13 +133,13 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                       decoration: InputDecoration(
                         labelText: isRefund ? 'Refunded To' : 'Received From',
                       ),
-                      inputFormatters: [LengthLimitingTextInputFormatter(30)],
+                      inputFormatters: [LengthLimitingTextInputFormatter(AppLimits.maxNameLength)],
                     ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: handledByController,
                       decoration: const InputDecoration(labelText: 'Handled By'),
-                      inputFormatters: [LengthLimitingTextInputFormatter(30)],
+                      inputFormatters: [LengthLimitingTextInputFormatter(AppLimits.maxNameLength)],
                     ),
                   ],
                 ),
@@ -150,37 +154,61 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                       ? null
                       : () async {
                           final rawAmount = int.tryParse(amountController.text) ?? 0;
-                          if (rawAmount > 0 && receivedFromController.text.isNotEmpty) {
-                            setDialogState(() {
-                              isLoading = true;
-                            });
+                          if (rawAmount <= 0 || receivedFromController.text.trim().isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(rawAmount <= 0
+                                    ? 'Please enter an amount.'
+                                    : (isRefund ? 'Please enter who it was refunded to.' : 'Please enter who it was received from.')),
+                              ),
+                            );
+                            return;
+                          }
 
-                            final currentUser = _authService.getCurrentUser();
-                            if (currentUser != null) {
-                              final finalAmount = isRefund ? -rawAmount : rawAmount;
-                              final newFund = FestivalFundModel(
-                                id: '',
-                                festivalId: _currentFestivalId,
-                                amount: finalAmount,
-                                dateReceived: DateTime.now(),
-                                year: _currentFestival!.year,
-                                createdBy: currentUser.uid,
-                                createdAt: DateTime.now(),
-                                updatedAt: DateTime.now(),
-                                receivedFrom: receivedFromController.text.trim(),
-                                handledBy: handledByController.text.trim(),
-                              );
+                          final user = context.read<CurrentUserProvider>();
+                          final uid = user.uid;
+                          if (uid == null) return;
 
-                              await _financeService.addFestivalFund(
+                          setDialogState(() {
+                            isLoading = true;
+                          });
+
+                          bool ok = false;
+                          try {
+                            final finalAmount = isRefund ? -rawAmount : rawAmount;
+                            final newFund = FestivalFundModel(
+                              id: '',
+                              festivalId: _currentFestivalId,
+                              amount: finalAmount,
+                              dateReceived: DateTime.now(),
+                              year: _currentFestival!.year,
+                              createdBy: uid,
+                              createdAt: DateTime.now(),
+                              updatedAt: DateTime.now(),
+                              receivedFrom: receivedFromController.text.trim(),
+                              handledBy: handledByController.text.trim(),
+                            );
+
+                            // TODO(T04): log the username, not the email.
+                            ok = await runSafeSave(
+                              context,
+                              () => _financeService.addFestivalFund(
                                 festivalId: _currentFestivalId,
                                 fund: newFund,
-                                username: currentUser.email ?? 'Unknown',
-                              );
-                            }
-
+                                username: user.email.isEmpty ? 'Unknown' : user.email,
+                              ),
+                            );
+                          } finally {
+                            // The spinner always stops (CONVENTIONS §2).
                             if (ctx.mounted) {
-                              Navigator.of(ctx).pop();
+                              setDialogState(() {
+                                isLoading = false;
+                              });
                             }
+                          }
+
+                          if (ok && ctx.mounted) {
+                            Navigator.of(ctx).pop();
                           }
                         },
                   child: isLoading
@@ -207,20 +235,24 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
             child: const Text('Cancel'),
             onPressed: () => Navigator.of(ctx).pop(),
           ),
-          TextButton(
+          AsyncActionButton(
+            label: 'Delete',
             style: TextButton.styleFrom(foregroundColor: Colors.red),
-            child: const Text('Delete'),
             onPressed: () async {
-              final currentUser = _authService.getCurrentUser();
-              if (currentUser != null) {
-                await _financeService.deleteFestivalFund(
+              final user = ctx.read<CurrentUserProvider>();
+              final uid = user.uid;
+              if (uid == null) return;
+              // TODO(T04): log the username, not the email.
+              final ok = await runSafeSave(
+                ctx,
+                () => _financeService.deleteFestivalFund(
                   festivalId: _currentFestivalId,
                   fundId: fund.id,
-                  deletedBy: currentUser.uid,
-                  deletedByUsername: currentUser.email ?? 'Unknown',
-                );
-              }
-              if (ctx.mounted) {
+                  deletedBy: uid,
+                  deletedByUsername: user.email.isEmpty ? 'Unknown' : user.email,
+                ),
+              );
+              if (ok && ctx.mounted) {
                 Navigator.of(ctx).pop();
               }
             },
@@ -242,24 +274,32 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
           controller: controller,
           decoration: const InputDecoration(labelText: 'Festival Name'),
           autofocus: true,
-          inputFormatters: [LengthLimitingTextInputFormatter(30)],
+          inputFormatters: [LengthLimitingTextInputFormatter(AppLimits.maxNameLength)],
         ),
         actions: [
           TextButton(
             child: const Text('Cancel'),
             onPressed: () => Navigator.of(ctx).pop(),
           ),
-          TextButton(
-            child: const Text('Save'),
+          AsyncActionButton(
+            label: 'Save',
             onPressed: () async {
-              if (controller.text.isNotEmpty) {
-                await _financeService.updateFestival(
+              if (controller.text.trim().isEmpty) {
+                ScaffoldMessenger.of(ctx).showSnackBar(
+                  const SnackBar(content: Text('Please enter a festival name.')),
+                );
+                return;
+              }
+              final ok = await runSafeSave(
+                ctx,
+                () => _financeService.updateFestival(
                   festivalId: _currentFestivalId,
                   newName: controller.text.trim(),
-                );
-                _loadFestivalAndYears();
-                if (ctx.mounted) Navigator.of(ctx).pop();
-              }
+                ),
+              );
+              if (!ok) return;
+              _loadFestivalAndYears();
+              if (ctx.mounted) Navigator.of(ctx).pop();
             },
           ),
         ],
@@ -310,18 +350,20 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                 child: const Text('Cancel'),
                 onPressed: () => Navigator.of(ctx).pop(),
               ),
-              TextButton(
+              AsyncActionButton(
+                label: 'Delete Permanently',
+                style: TextButton.styleFrom(foregroundColor: Colors.red),
                 onPressed: !isMatch
                     ? null
                     : () async {
-                        await _financeService.deleteFestival(
-                          festivalId: _currentFestivalId,
+                        final ok = await runSafeSave(
+                          ctx,
+                          () => _financeService.deleteFestival(festivalId: _currentFestivalId),
                         );
+                        if (!ok) return;
                         if (ctx.mounted) Navigator.of(ctx).pop();
-                        if (mounted) Navigator.of(context).pop(); 
+                        if (mounted) Navigator.of(context).pop();
                       },
-                style: TextButton.styleFrom(foregroundColor: Colors.red),
-                child: const Text('Delete Permanently'),
               ),
             ],
           );
@@ -331,68 +373,6 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
   }
 
   // --- UI Widget Components ---
-  Widget _buildBudgetHealthCard(double totalFunds, double cashSpent, double pendingDues) {
-    final double cashBalance = totalFunds - cashSpent;
-
-    return Card(
-      margin: const EdgeInsets.all(16),
-      elevation: 2,
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          gradient: LinearGradient(
-            colors: [
-              Theme.of(context).colorScheme.primaryContainer.withOpacity(0.3),
-              Theme.of(context).colorScheme.surface,
-            ],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-        ),
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _buildSummaryColumn(_currencyFormat.format(totalFunds), 'Total Funds'),
-                _buildSummaryColumn(_currencyFormat.format(cashBalance), 'Cash Balance', isBalance: true),
-              ],
-            ),
-            const SizedBox(height: 16),
-            const Divider(),
-            const SizedBox(height: 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _buildSummaryColumn(_currencyFormat.format(cashSpent), 'Cash Spent'),
-                _buildSummaryColumn(_currencyFormat.format(pendingDues), 'To Be Paid', isColorRed: true),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSummaryColumn(String amount, String label, {bool isBalance = false, bool isColorRed = false}) {
-    Color amountColor = Theme.of(context).colorScheme.onSurface;
-    if (isBalance) {
-      final double balanceValue = double.tryParse(amount.replaceAll(RegExp(r'[₹,]'), '')) ?? 0;
-      amountColor = balanceValue >= 0 ? Colors.green : Colors.red;
-    } else if (isColorRed) {
-      amountColor = Colors.red;
-    }
-
-    return Column(
-      children: [
-        Text(amount, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: amountColor)),
-        const SizedBox(height: 4),
-        Text(label, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-      ],
-    );
-  }
-
   Widget _buildExpensesTab(List<FestivalBillModel> bills, bool isReadOnly) {
     if (bills.isEmpty) {
       return Center(
@@ -472,7 +452,7 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
           child: ListTile(
             leading: CircleAvatar(
               backgroundColor: fund.amount < 0
-                  ? Colors.red.withOpacity(0.1)
+                  ? Colors.red.withValues(alpha: 0.1)
                   : Theme.of(context).colorScheme.primaryContainer,
               child: Icon(
                 fund.amount < 0 ? Icons.undo : Icons.currency_rupee,
@@ -494,15 +474,13 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                     color: fund.amount < 0 ? Colors.red : Colors.blue,
                   ),
                 ),
-                StreamBuilder<String>(
-                  stream: _authService.getUserRoleStream(),
-                  builder: (context, snapshot) {
-                    final role = snapshot.data ?? 'Viewer';
-                    final currentUser = _authService.getCurrentUser();
+                Builder(
+                  builder: (context) {
+                    final user = context.watch<CurrentUserProvider>();
                     final canDelete = !isReadOnly && PermissionService.canDeleteFund(
                       fund: fund,
-                      currentUserUid: currentUser?.uid ?? '',
-                      currentUserRole: role,
+                      currentUserUid: user.uidOrEmpty,
+                      currentUserRole: user.role,
                     );
                     if (canDelete) {
                       return PopupMenuButton<String>(
@@ -552,13 +530,8 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
             final bills = billsSnapshot.data ?? [];
             final funds = fundsSnapshot.data ?? [];
 
-            final double totalFunds = funds.fold(0.0, (sum, f) => sum + f.amount);
-            final double cashSpent = bills
-                .where((b) => !b.isReimbursement)
-                .fold(0.0, (sum, b) => sum + b.totalAmount);
-            final double pendingDues = bills
-                .where((b) => b.isReimbursement)
-                .fold(0.0, (sum, b) => sum + b.totalAmount);
+            final budget = computeBudget(bills, funds);
+            final user = context.watch<CurrentUserProvider>();
 
             return Scaffold(
               appBar: AppBar(
@@ -607,11 +580,9 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                 ),
                 actions: [
                   // Admin Hub Settings (Rename & Delete)
-                  StreamBuilder<String>(
-                    stream: _authService.getUserRoleStream(),
-                    builder: (context, snapshot) {
-                      final role = snapshot.data ?? 'Viewer';
-                      if (role == 'Admin') {
+                  Builder(
+                    builder: (context) {
+                      if (user.isAdmin) {
                         return PopupMenuButton<String>(
                           icon: const Icon(Icons.settings),
                           onSelected: (val) {
@@ -637,12 +608,10 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                     }
                   ),
                   // Profile Icon
-                  StreamBuilder<UserModel?>(
-                    stream: _authService.getCurrentUserStream(),
-                    builder: (context, snapshot) {
-                      final userModel = snapshot.data;
-                      if (userModel == null) return const SizedBox.shrink();
-                      
+                  Builder(
+                    builder: (context) {
+                      if (!user.isLoaded) return const SizedBox.shrink();
+
                       return Padding(
                         padding: const EdgeInsets.only(right: 8.0),
                         child: IconButton(
@@ -658,7 +627,7 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                             radius: 16,
                             backgroundColor: Theme.of(context).colorScheme.primaryContainer,
                             child: Text(
-                              userModel.username.isNotEmpty ? userModel.username[0].toUpperCase() : 'U',
+                              user.username.isNotEmpty ? user.username[0].toUpperCase() : 'U',
                               style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.bold,
@@ -689,14 +658,12 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       // Health card
-                      _buildBudgetHealthCard(totalFunds, cashSpent, pendingDues),
+                      BudgetSummaryCard(summary: budget),
 
-                      // Quick Action buttons (Hidden for Viewers)
-                      StreamBuilder<String>(
-                        stream: _authService.getUserRoleStream(),
-                        builder: (context, roleSnap) {
-                          final role = roleSnap.data ?? 'Viewer';
-                          if (role == 'Viewer') {
+                      // Quick Action buttons (hidden for Viewers and until the role loads)
+                      Builder(
+                        builder: (context) {
+                          if (!user.canWrite) {
                             return const SizedBox.shrink();
                           }
                           return Padding(
@@ -722,7 +689,7 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: ElevatedButton.icon(
-                                    onPressed: () => _showAddFundDialog(totalFunds - cashSpent),
+                                    onPressed: () => _showAddFundDialog(budget.cashBalance),
                                     icon: const Icon(Icons.volunteer_activism),
                                     label: const Text('Add Fund / Refund'),
                                   ),

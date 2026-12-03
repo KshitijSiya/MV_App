@@ -1,6 +1,7 @@
 // lib/features/finance/utils/amount_input_formatter.dart
 
 import 'package:flutter/services.dart';
+import 'package:mv_app/core/constants/app_limits.dart';
 
 /// Formatter that restricts amount input to:
 /// - Max 7 digits (₹9,999,999 limit)
@@ -20,9 +21,9 @@ class AmountInputFormatter extends TextInputFormatter {
     // Filter: keep only digits
     final digitsOnly = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
 
-    // Limit to 7 digits max
-    if (digitsOnly.length > 7) {
-      return oldValue; // Reject if exceeds 7 digits
+    // Limit to AppLimits.maxAmountDigits (7) digits
+    if (digitsOnly.length > AppLimits.maxAmountDigits) {
+      return oldValue; // Reject if too many digits
     }
 
     return TextEditingValue(

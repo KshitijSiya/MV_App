@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart'; // For kIsWeb
 import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:provider/provider.dart';
 
+import 'package:mv_app/core/providers/current_user_provider.dart';
 import 'package:mv_app/core/widgets/update_checker.dart';
 import 'package:mv_app/features/auth/auth_gate.dart';
 import 'package:mv_app/features/more/providers/theme_provider.dart';
@@ -58,8 +59,12 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ChangeNotifierProvider(
-      create: (_) => ThemeProvider(),
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => ThemeProvider()),
+        // The signed-in user's uid, username and role, from one listener (CONVENTIONS §7).
+        ChangeNotifierProvider(create: (_) => CurrentUserProvider(), lazy: false),
+      ],
       child: Consumer<ThemeProvider>(
         builder: (context, themeProvider, _) {
           return MaterialApp(
@@ -102,4 +107,4 @@ class MyApp extends StatelessWidget {
       ),
     );
   }
-}
+}

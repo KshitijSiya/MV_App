@@ -2,13 +2,16 @@
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+import 'package:mv_app/core/providers/current_user_provider.dart';
+import 'package:mv_app/core/services/safe_save.dart';
+import 'package:mv_app/core/widgets/async_action_button.dart';
 import 'package:mv_app/features/finance/models/festival_bill_model.dart';
 import 'package:mv_app/features/finance/screens/edit_bill_screen.dart';
 import 'package:mv_app/features/finance/screens/bill_log_screen.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
 import 'package:mv_app/features/finance/services/permission_service.dart';
 import 'package:mv_app/features/finance/services/storage_service.dart';
-import 'package:mv_app/features/auth/services/auth_service.dart';
 import 'package:mv_app/features/auth/services/user_service.dart';
 import 'package:mv_app/features/finance/utils/amount_input_formatter.dart';
 
@@ -51,12 +54,10 @@ class BillDetailsScreen extends StatelessWidget {
   }
 
   Future<void> _showDeleteConfirmDialog(BuildContext context) async {
-    final authService = AuthService();
-    final currentUser = authService.getCurrentUser();
-    final userService = UserService();
-    
-    if (currentUser == null) return;
-    
+    final user = context.read<CurrentUserProvider>();
+    final uid = user.uid;
+    if (uid == null) return;
+
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -70,34 +71,23 @@ class BillDetailsScreen extends StatelessWidget {
               Navigator.of(ctx).pop();
             },
           ),
-          TextButton(
-            child: const Text('Yes, Delete'),
+          AsyncActionButton(
+            label: 'Yes, Delete',
             onPressed: () async {
-              try {
-                final username = await userService.getUsernameByUid(currentUser.uid);
-                
-                await FinanceService().deleteFestivalBill(
+              final ok = await runSafeSave(
+                ctx,
+                () => FinanceService().deleteFestivalBill(
                   festivalId: festivalBill.festivalId,
                   billId: festivalBill.id,
-                  deletedBy: currentUser.uid,
-                  deletedByUsername: username,
-                );
+                  deletedBy: uid,
+                  deletedByUsername: user.username,
+                ),
+                successMessage: 'Bill deleted.',
+              );
+              if (!ok) return;
 
-                if (!ctx.mounted) return;
-                Navigator.of(ctx).pop(); // Pop the dialog
-
-                if (!context.mounted) return;
-                Navigator.of(context).pop(); // Pop the details screen
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Bill deleted.')),
-                );
-              } catch (e) {
-                if (!ctx.mounted) return;
-                Navigator.of(ctx).pop();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Error deleting bill: $e')),
-                );
-              }
+              if (ctx.mounted) Navigator.of(ctx).pop(); // Pop the dialog
+              if (context.mounted) Navigator.of(context).pop(); // Pop the details screen
             },
           ),
         ],
@@ -106,12 +96,10 @@ class BillDetailsScreen extends StatelessWidget {
   }
 
   Future<void> _showSettleConfirmDialog(BuildContext context, FestivalBillModel bill) async {
-    final authService = AuthService();
-    final currentUser = authService.getCurrentUser();
-    final userService = UserService();
-    
-    if (currentUser == null) return;
-    
+    final user = context.read<CurrentUserProvider>();
+    final uid = user.uid;
+    if (uid == null) return;
+
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -130,40 +118,25 @@ class BillDetailsScreen extends StatelessWidget {
             child: const Text('Cancel'),
             onPressed: () => Navigator.of(ctx).pop(),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
+          AsyncActionButton(
+            label: 'Yes, Mark Reimbursed',
+            filled: true,
+            style: FilledButton.styleFrom(
               backgroundColor: Colors.green,
               foregroundColor: Colors.white,
             ),
-            child: const Text('Yes, Mark Reimbursed'),
             onPressed: () async {
-              try {
-                final username = await userService.getUsernameByUid(currentUser.uid);
-                
-                await FinanceService().markFestivalBillReimbursed(
+              final ok = await runSafeSave(
+                ctx,
+                () => FinanceService().markFestivalBillReimbursed(
                   festivalId: bill.festivalId,
                   billId: bill.id,
-                  settledBy: currentUser.uid,
-                  settledByUsername: username,
-                );
-
-                if (!ctx.mounted) return;
-                Navigator.of(ctx).pop();
-
-                if (!context.mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Reimbursement marked as settled.'),
-                    backgroundColor: Colors.green,
-                  ),
-                );
-              } catch (e) {
-                if (!ctx.mounted) return;
-                Navigator.of(ctx).pop();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Error: $e')),
-                );
-              }
+                  settledBy: uid,
+                  settledByUsername: user.username,
+                ),
+                successMessage: 'Reimbursement marked as settled.',
+              );
+              if (ok && ctx.mounted) Navigator.of(ctx).pop();
             },
           ),
         ],
@@ -173,9 +146,6 @@ class BillDetailsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final AuthService authService = AuthService();
-    final currentUser = authService.getCurrentUser();
-
     return StreamBuilder<FestivalBillModel?>(
       stream: FinanceService().getFestivalBillStream(
         festivalId: festivalBill.festivalId,
@@ -185,23 +155,24 @@ class BillDetailsScreen extends StatelessWidget {
       builder: (context, billSnapshot) {
         final currentBill = billSnapshot.data ?? festivalBill;
 
-        return StreamBuilder<String>(
-          stream: authService.getUserRoleStream(),
-          builder: (context, roleSnapshot) {
-            final role = roleSnapshot.data ?? 'Viewer';
+        return Builder(
+          builder: (context) {
+            final user = context.watch<CurrentUserProvider>();
+            final role = user.role;
+            final currentUid = user.uidOrEmpty;
             final canEdit = !isReadOnly && PermissionService.canEditBill(
               bill: currentBill,
-              currentUserUid: currentUser?.uid ?? '',
+              currentUserUid: currentUid,
               currentUserRole: role,
             );
             final canDelete = !isReadOnly && PermissionService.canDeleteBill(
               bill: currentBill,
-              currentUserUid: currentUser?.uid ?? '',
+              currentUserUid: currentUid,
               currentUserRole: role,
             );
             final canSettle = !isReadOnly && PermissionService.canSettleReimbursement(
               bill: currentBill,
-              currentUserUid: currentUser?.uid ?? '',
+              currentUserUid: currentUid,
               currentUserRole: role,
             );
 

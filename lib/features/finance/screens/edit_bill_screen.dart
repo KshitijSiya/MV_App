@@ -1,16 +1,17 @@
 // lib/features/finance/screens/edit_bill_screen.dart
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:image_picker/image_picker.dart';
-import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+import 'package:mv_app/core/constants/app_limits.dart';
+import 'package:mv_app/core/providers/current_user_provider.dart';
+import 'package:mv_app/core/services/safe_save.dart';
+import 'package:mv_app/core/widgets/date_picker_field.dart';
+import 'package:mv_app/core/widgets/receipt_image_picker.dart';
 import 'package:mv_app/features/finance/models/festival_bill_model.dart';
 import 'package:mv_app/features/finance/services/storage_service.dart';
 import 'package:mv_app/features/finance/services/finance_service.dart';
 import 'package:mv_app/features/finance/services/permission_service.dart';
-import 'package:mv_app/features/auth/services/auth_service.dart';
-import 'package:mv_app/features/auth/services/user_service.dart';
 import 'package:mv_app/features/finance/utils/amount_input_formatter.dart';
 
 class EditBillScreen extends StatefulWidget {
@@ -36,7 +37,7 @@ class _EditBillScreenState extends State<EditBillScreen> {
 
   final StorageService _storageService = StorageService();
 
-  XFile? _newImage;
+  PickedPhoto? _newImage;
   String? _existingImageUrl;
   bool _isLoading = false;
   bool _isDeletingImage = false;
@@ -56,21 +57,20 @@ class _EditBillScreenState extends State<EditBillScreen> {
   }
 
   void _checkEditPermission() {
-    final authService = AuthService();
-    final currentUser = authService.getCurrentUser();
-    
-    authService.getUserRoleStream().first.then((role) {
-      if (currentUser == null) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final user = context.read<CurrentUserProvider>();
+      if (user.uid == null) {
         Navigator.of(context).pop();
         return;
       }
-      
+
       final canEdit = PermissionService.canEditBill(
         bill: widget.festivalBill,
-        currentUserUid: currentUser.uid,
-        currentUserRole: role,
+        currentUserUid: user.uidOrEmpty,
+        currentUserRole: user.role,
       );
-      
+
       if (!canEdit) {
         if (mounted) {
           Navigator.of(context).pop();
@@ -93,80 +93,6 @@ class _EditBillScreenState extends State<EditBillScreen> {
     super.dispose();
   }
 
-  Future<void> _pickImage(ImageSource source) async {
-    final ImagePicker picker = ImagePicker();
-    try {
-      final XFile? image = await picker.pickImage(
-        source: source,
-        imageQuality: 80,
-        maxWidth: 1280,
-        maxHeight: 1280,
-      );
-      
-      if (image == null) return;
-
-      final int fileSize = await image.length();
-      if (fileSize > 5 * 1024 * 1024) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Image is too large. Please pick a file under 5MB.'),
-            backgroundColor: Colors.red,
-          )
-        );
-        return;
-      }
-
-      setState(() {
-        _newImage = image;
-        _isDeletingImage = false; 
-      });
-    } catch (e) {
-      print('Error picking image: $e');
-    }
-  }
-
-  void _showImageSourceDialog() {
-    showModalBottomSheet(
-      context: context,
-      builder: (ctx) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            leading: const Icon(Icons.camera_alt),
-            title: const Text('Take Photo'),
-            onTap: () {
-              Navigator.of(ctx).pop();
-              _pickImage(ImageSource.camera);
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.image),
-            title: const Text('Choose from Gallery'),
-            onTap: () {
-              Navigator.of(ctx).pop();
-              _pickImage(ImageSource.gallery);
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _presentDatePicker() async {
-    final DateTime? picked = await showDatePicker(
-      context: context,
-      initialDate: _selectedDate,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2101),
-    );
-    if (picked != null && picked != _selectedDate) {
-      setState(() {
-        _selectedDate = picked;
-      });
-    }
-  }
-
   void _removeExistingImage() {
     setState(() {
       _newImage = null;
@@ -180,11 +106,10 @@ class _EditBillScreenState extends State<EditBillScreen> {
       return;
     }
 
-    final authService = AuthService();
-    final currentUser = authService.getCurrentUser();
-    final role = await authService.getUserRoleStream().first;
+    final user = context.read<CurrentUserProvider>();
+    final uid = user.uid;
 
-    if (currentUser == null) {
+    if (uid == null) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Not logged in')),
@@ -195,10 +120,10 @@ class _EditBillScreenState extends State<EditBillScreen> {
     
     final canEdit = PermissionService.canEditBill(
       bill: widget.festivalBill,
-      currentUserUid: currentUser.uid,
-      currentUserRole: role,
+      currentUserUid: uid,
+      currentUserRole: user.role,
     );
-    
+
     if (!canEdit) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -212,60 +137,58 @@ class _EditBillScreenState extends State<EditBillScreen> {
       _isLoading = true;
     });
 
+    bool ok = false;
     try {
       String? imageUrl = widget.festivalBill.receiptUrl;
       String? storagePath = widget.festivalBill.storagePath;
 
+      // 1. New photo first, as its own step (CONVENTIONS §1)
       if (_newImage != null) {
         final String billImageId = '${DateTime.now().millisecondsSinceEpoch}_${widget.festivalBill.id}';
-        imageUrl = await _storageService.uploadReceiptImage(_newImage!, billImageId);
+        imageUrl = await runSafeUpload(
+          context,
+          () => _storageService.uploadReceiptImage(_newImage!.file, billImageId),
+        );
+        if (imageUrl == null || !mounted) return;
         storagePath = null;
-      } 
-      else if (_isDeletingImage) {
+      } else if (_isDeletingImage) {
         imageUrl = null;
         storagePath = null;
       }
 
-      final updatedBill = FestivalBillModel(
-        id: widget.festivalBill.id,
-        festivalId: widget.festivalBill.festivalId,
-        title: _titleController.text,
-        totalAmount: int.parse(_amountController.text),
-        description: _descriptionController.text,
-        receiptDate: _selectedDate,
-        year: widget.festivalBill.year,
-        createdBy: widget.festivalBill.createdBy,
-        isDeleted: widget.festivalBill.isDeleted,
-        createdAt: widget.festivalBill.createdAt,
-        updatedAt: DateTime.now(),
-        lastEditedBy: currentUser.uid,
-        receiptUrl: imageUrl,
-        storagePath: storagePath,
-        paidBy: _paidByController.text.isEmpty ? null : _paidByController.text,
-        isReimbursement: _isReimbursement,
-      );
+      // 2. Then the Firestore save
+      ok = await runSafeSave(
+        context,
+        () async {
 
-      final username = await UserService().getUsernameByUid(currentUser.uid);
-      await FinanceService().updateFestivalBill(
-        festivalId: widget.festivalBill.festivalId,
-        bill: updatedBill,
-        editedBy: currentUser.uid,
-        editedByUsername: username,
-      );
+          final updatedBill = FestivalBillModel(
+            id: widget.festivalBill.id,
+            festivalId: widget.festivalBill.festivalId,
+            title: _titleController.text,
+            totalAmount: int.parse(_amountController.text),
+            description: _descriptionController.text,
+            receiptDate: _selectedDate,
+            year: widget.festivalBill.year,
+            createdBy: widget.festivalBill.createdBy,
+            isDeleted: widget.festivalBill.isDeleted,
+            createdAt: widget.festivalBill.createdAt,
+            updatedAt: DateTime.now(),
+            lastEditedBy: uid,
+            receiptUrl: imageUrl,
+            storagePath: storagePath,
+            paidBy: _paidByController.text.isEmpty ? null : _paidByController.text,
+            isReimbursement: _isReimbursement,
+          );
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Bill updated successfully!')),
-        );
-        Navigator.of(context).pop();
-        Navigator.of(context).pop();
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to update bill: $e')),
-        );
-      }
+          await FinanceService().updateFestivalBill(
+            festivalId: widget.festivalBill.festivalId,
+            bill: updatedBill,
+            editedBy: uid,
+            editedByUsername: user.username,
+          );
+        },
+        successMessage: 'Bill updated successfully!',
+      );
     } finally {
       if (mounted) {
         setState(() {
@@ -273,76 +196,11 @@ class _EditBillScreenState extends State<EditBillScreen> {
         });
       }
     }
-  }
 
-  Widget _buildImagePreview() {
-    if (_newImage != null) {
-      return Column(
-        children: [
-          const Text('New Image Preview:'),
-          const SizedBox(height: 8),
-          FutureBuilder<Uint8List>(
-            future: _newImage!.readAsBytes(),
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return const CircularProgressIndicator();
-              }
-              if (snapshot.hasData) {
-                return Image.memory(
-                  snapshot.data!,
-                  height: 200,
-                  fit: BoxFit.cover,
-                );
-              }
-              return const Text('Error loading preview');
-            },
-          ),
-          TextButton(
-            onPressed: _removeExistingImage,
-            child: const Text('Remove Image'),
-          )
-        ],
-      );
+    if (ok && mounted) {
+      Navigator.of(context).pop();
+      Navigator.of(context).pop();
     }
-
-    final String? rawDisplayUrl = _existingImageUrl ?? widget.festivalBill.imageUrl;
-    final String? displayUrl = rawDisplayUrl == null
-        ? null
-        : StorageService.getOptimizedImageUrl(rawDisplayUrl, maxWidth: 800);
-
-    if (displayUrl != null && displayUrl.isNotEmpty) {
-      return Column(
-        children: [
-          const Text('Current Image:'),
-          const SizedBox(height: 8),
-          Image.network(
-            displayUrl,
-            height: 200,
-            fit: BoxFit.cover,
-          ),
-          TextButton(
-            onPressed: _removeExistingImage,
-            child: const Text('Remove Current Image', style: TextStyle(color: Colors.red)),
-          ),
-        ],
-      );
-    }
-
-    return Container(
-      height: 100,
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: Colors.grey[100],
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey[300]!),
-      ),
-      child: Center(
-        child: Text(
-          'No receipt image uploaded.',
-          style: TextStyle(color: Colors.grey[600]),
-        ),
-      ),
-    );
   }
 
   @override
@@ -366,7 +224,7 @@ class _EditBillScreenState extends State<EditBillScreen> {
                         labelText: 'Title',
                         border: OutlineInputBorder(),
                       ),
-                      inputFormatters: [LengthLimitingTextInputFormatter(30)],
+                      inputFormatters: [LengthLimitingTextInputFormatter(AppLimits.maxNameLength)],
                       validator: (value) {
                         if (value == null || value.trim().isEmpty) {
                           return 'Please enter a title';
@@ -402,7 +260,7 @@ class _EditBillScreenState extends State<EditBillScreen> {
                         border: OutlineInputBorder(),
                       ),
                       maxLines: 3,
-                      inputFormatters: [LengthLimitingTextInputFormatter(150)],
+                      inputFormatters: [LengthLimitingTextInputFormatter(AppLimits.maxDescriptionLength)],
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
@@ -412,22 +270,13 @@ class _EditBillScreenState extends State<EditBillScreen> {
                         hintText: 'e.g. Society Treasurer, Member Name',
                         border: OutlineInputBorder(),
                       ),
-                      inputFormatters: [LengthLimitingTextInputFormatter(30)],
+                      inputFormatters: [LengthLimitingTextInputFormatter(AppLimits.maxNameLength)],
                     ),
                     const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Date: ${DateFormat.yMMMd().format(_selectedDate)}',
-                            style: const TextStyle(fontSize: 16),
-                          ),
-                        ),
-                        OutlinedButton(
-                          onPressed: _presentDatePicker,
-                          child: const Text('Choose Date'),
-                        ),
-                      ],
+                    DatePickerField(
+                      label: 'Receipt Date',
+                      initialDate: _selectedDate,
+                      onChanged: (date) => setState(() => _selectedDate = date),
                     ),
                     const SizedBox(height: 16),
                     SwitchListTile(
@@ -441,12 +290,18 @@ class _EditBillScreenState extends State<EditBillScreen> {
                       },
                     ),
                     const SizedBox(height: 24),
-                    _buildImagePreview(),
-                    const SizedBox(height: 16),
-                    ElevatedButton.icon(
-                      onPressed: _showImageSourceDialog,
-                      icon: const Icon(Icons.add_a_photo),
-                      label: const Text('Change Receipt Image'),
+                    // Photo: picked, compressed and checked for 2 MB straight away
+                    ReceiptImagePicker(
+                      photo: _newImage,
+                      existingUrl: _existingImageUrl ?? (_isDeletingImage ? null : widget.festivalBill.imageUrl),
+                      showEmptyPlaceholder: true,
+                      pickLabel: 'Add Receipt Image',
+                      changeLabel: 'Change Receipt Image',
+                      onPicked: (photo) => setState(() {
+                        _newImage = photo;
+                        _isDeletingImage = false;
+                      }),
+                      onRemoved: _removeExistingImage,
                     ),
                     const SizedBox(height: 24),
                     ElevatedButton(

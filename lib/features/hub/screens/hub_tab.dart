@@ -1,19 +1,22 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:provider/provider.dart';
+import 'package:mv_app/core/constants/app_limits.dart';
+import 'package:mv_app/core/providers/current_user_provider.dart';
+import 'package:mv_app/core/services/safe_save.dart';
+import 'package:mv_app/core/widgets/async_action_button.dart';
+import 'package:mv_app/core/widgets/receipt_image_picker.dart';
+import 'package:mv_app/core/widgets/vendor_tile.dart';
 import 'package:mv_app/features/finance/models/festival_model.dart';
+import 'package:mv_app/features/finance/services/permission_service.dart';
 import 'package:mv_app/features/hub/models/todo_group_model.dart';
 import 'package:mv_app/features/hub/models/note_model.dart';
 import 'package:mv_app/features/hub/models/vendor_model.dart';
 import 'package:mv_app/features/hub/models/memory_model.dart';
 import 'package:mv_app/features/hub/services/hub_service.dart';
-import 'package:mv_app/features/auth/services/auth_service.dart';
+import 'package:mv_app/features/hub/widgets/add_vendor_dialog.dart';
 import 'package:mv_app/features/finance/services/storage_service.dart';
-import 'package:flutter_contacts/flutter_contacts.dart';
-import 'package:flutter_contacts/models/permissions/permission_type.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:mv_app/features/finance/screens/bill_details_screen.dart';
 
 class HubTab extends StatefulWidget {
@@ -30,7 +33,6 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
   bool get wantKeepAlive => true;
 
   final HubService _hubService = HubService();
-  final AuthService _authService = AuthService();
   int _selectedChipIndex = 0; // Default: To-Do
   String _vendorSearchQuery = '';
   bool _isUploadingMemory = false;
@@ -205,15 +207,16 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
   }
 
   Widget _buildTodoGroupCard(TodoGroupModel group) {
-    return StreamBuilder<String>(
-      stream: _authService.getUserRoleStream(),
-      builder: (context, snapshot) {
-        final role = snapshot.data ?? 'Viewer';
-        final user = _authService.getCurrentUser();
-        final isCreator = user?.uid == group.createdBy;
-        final isWithin1Hour = DateTime.now().difference(group.createdAt).inHours < 1;
-        final canManage = role == 'Admin' || (isCreator && isWithin1Hour);
-        final canCheck = role != 'Viewer';
+    return Builder(
+      builder: (context) {
+        final user = context.watch<CurrentUserProvider>();
+        final canManage = PermissionService.canManageHubItem(
+          createdBy: group.createdBy,
+          createdAt: group.createdAt,
+          currentUserUid: user.uidOrEmpty,
+          currentUserRole: user.role,
+        );
+        final canCheck = user.canWrite;
 
         return Card(
           margin: const EdgeInsets.only(bottom: 8),
@@ -248,9 +251,8 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
                       } else if (val == 'rename') {
                         _showRenameTodoGroupDialog(group);
                       } else if (val == 'delete') {
-                        _showDeleteConfirmation('Delete "${group.title}" group permanently?', () {
-                          _hubService.deleteTodoGroup(festivalId: widget.festival.id, groupId: group.id);
-                        });
+                        _showDeleteConfirmation('Delete "${group.title}" group permanently?',
+                            () => _hubService.deleteTodoGroup(festivalId: widget.festival.id, groupId: group.id));
                       }
                     },
                     itemBuilder: (context) => [
@@ -286,8 +288,8 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
     );
   }
 
-  void _toggleTodoItem(TodoGroupModel group, TodoItemModel item) async {
-    final currentUserName = await _authService.getCurrentUserName();
+  void _toggleTodoItem(TodoGroupModel group, TodoItemModel item) {
+    final currentUserName = context.read<CurrentUserProvider>().username;
     final newIsDone = !item.isDone;
     final updatedItems = group.items.map((i) {
       if (i.id == item.id) {
@@ -304,16 +306,19 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
       return i;
     }).toList();
 
-    _hubService.updateTodoGroupItems(
-      festivalId: widget.festival.id,
-      groupId: group.id,
-      items: updatedItems,
+    runSafeSave(
+      context,
+      () => _hubService.updateTodoGroupItems(
+        festivalId: widget.festival.id,
+        groupId: group.id,
+        items: updatedItems,
+      ),
     );
   }
 
-  void _toggleEntireGroup(TodoGroupModel group, bool canCheck) async {
+  void _toggleEntireGroup(TodoGroupModel group, bool canCheck) {
     if (!canCheck) return;
-    final currentUserName = await _authService.getCurrentUserName();
+    final currentUserName = context.read<CurrentUserProvider>().username;
     final newIsDone = !group.isAllDone;
     final updatedItems = group.items.map((i) {
       return TodoItemModel(
@@ -327,19 +332,25 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
       );
     }).toList();
 
-    _hubService.updateTodoGroupItems(
-      festivalId: widget.festival.id,
-      groupId: group.id,
-      items: updatedItems,
+    runSafeSave(
+      context,
+      () => _hubService.updateTodoGroupItems(
+        festivalId: widget.festival.id,
+        groupId: group.id,
+        items: updatedItems,
+      ),
     );
   }
 
   void _removeTodoItem(TodoGroupModel group, TodoItemModel item) {
     final updatedItems = group.items.where((i) => i.id != item.id).toList();
-    _hubService.updateTodoGroupItems(
-      festivalId: widget.festival.id,
-      groupId: group.id,
-      items: updatedItems,
+    runSafeSave(
+      context,
+      () => _hubService.updateTodoGroupItems(
+        festivalId: widget.festival.id,
+        groupId: group.id,
+        items: updatedItems,
+      ),
     );
   }
 
@@ -359,7 +370,7 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
                 controller: titleController,
                 decoration: const InputDecoration(labelText: 'Group Name'),
                 autofocus: true,
-                inputFormatters: [LengthLimitingTextInputFormatter(30)],
+                inputFormatters: [LengthLimitingTextInputFormatter(AppLimits.maxNameLength)],
                 textCapitalization: TextCapitalization.words,
               ),
               const SizedBox(height: 8),
@@ -378,42 +389,47 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          TextButton(
+          AsyncActionButton(
+            label: 'Create',
             onPressed: () async {
-              if (titleController.text.trim().isNotEmpty) {
-                final user = _authService.getCurrentUser();
-                final userName = await _authService.getCurrentUserName();
-                
-                final rawItems = itemsController.text
-                    .split('\n')
-                    .map((e) => e.trim())
-                    .where((e) => e.isNotEmpty)
-                    .map((e) => e.length > 30 ? e.substring(0, 30) : e)
-                    .toList();
+              if (titleController.text.trim().isEmpty) {
+                _showValidation(ctx, 'Please enter a group name.');
+                return;
+              }
+              final user = ctx.read<CurrentUserProvider>();
+              final userName = user.username;
 
-                final newItems = rawItems.map((text) => TodoItemModel(
-                  id: DateTime.now().millisecondsSinceEpoch.toString() + '_' + text.hashCode.toString(),
-                  text: text,
-                  createdBy: user?.uid ?? '',
-                  creatorName: userName,
-                  createdAt: DateTime.now(),
-                )).toList();
-                
-                _hubService.addTodoGroup(
+              final rawItems = itemsController.text
+                  .split('\n')
+                  .map((e) => e.trim())
+                  .where((e) => e.isNotEmpty)
+                  .map((e) => e.length > AppLimits.maxNameLength ? e.substring(0, AppLimits.maxNameLength) : e)
+                  .toList();
+
+              final newItems = rawItems.map((text) => TodoItemModel(
+                id: DateTime.now().millisecondsSinceEpoch.toString() + '_' + text.hashCode.toString(),
+                text: text,
+                createdBy: user.uidOrEmpty,
+                creatorName: userName,
+                createdAt: DateTime.now(),
+              )).toList();
+
+              final ok = await runSafeSave(
+                ctx,
+                () => _hubService.addTodoGroup(
                   festivalId: widget.festival.id,
                   group: TodoGroupModel(
                     id: '',
                     title: titleController.text.trim(),
                     items: newItems,
-                    createdBy: user?.uid ?? '',
+                    createdBy: user.uidOrEmpty,
                     creatorName: userName,
                     createdAt: DateTime.now(),
                   ),
-                );
-                Navigator.pop(ctx);
-              }
+                ),
+              );
+              if (ok && ctx.mounted) Navigator.pop(ctx);
             },
-            child: const Text('Create'),
           ),
         ],
       ),
@@ -440,37 +456,42 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          TextButton(
+          AsyncActionButton(
+            label: 'Add',
             onPressed: () async {
-              if (itemsController.text.trim().isNotEmpty) {
-                final user = _authService.getCurrentUser();
-                final userName = await _authService.getCurrentUserName();
-                final rawItems = itemsController.text
-                    .split('\n')
-                    .map((e) => e.trim())
-                    .where((e) => e.isNotEmpty)
-                    .map((e) => e.length > 30 ? e.substring(0, 30) : e)
-                    .toList();
-                
-                final newItems = rawItems.map((text) => TodoItemModel(
-                  id: DateTime.now().millisecondsSinceEpoch.toString() + '_' + text.hashCode.toString(),
-                  text: text,
-                  createdBy: user?.uid ?? '',
-                  creatorName: userName,
-                  createdAt: DateTime.now(),
-                )).toList();
+              if (itemsController.text.trim().isEmpty) {
+                _showValidation(ctx, 'Please enter at least one task.');
+                return;
+              }
+              final user = ctx.read<CurrentUserProvider>();
+              final userName = user.username;
+              final rawItems = itemsController.text
+                  .split('\n')
+                  .map((e) => e.trim())
+                  .where((e) => e.isNotEmpty)
+                  .map((e) => e.length > AppLimits.maxNameLength ? e.substring(0, AppLimits.maxNameLength) : e)
+                  .toList();
+              
+              final newItems = rawItems.map((text) => TodoItemModel(
+                id: DateTime.now().millisecondsSinceEpoch.toString() + '_' + text.hashCode.toString(),
+                text: text,
+                createdBy: user.uidOrEmpty,
+                creatorName: userName,
+                createdAt: DateTime.now(),
+              )).toList();
 
-                final updatedItems = [...group.items, ...newItems];
-                
-                _hubService.updateTodoGroupItems(
+              final updatedItems = [...group.items, ...newItems];
+
+              final ok = await runSafeSave(
+                ctx,
+                () => _hubService.updateTodoGroupItems(
                   festivalId: widget.festival.id,
                   groupId: group.id,
                   items: updatedItems,
-                );
-                Navigator.pop(ctx);
-              }
+                ),
+              );
+              if (ok && ctx.mounted) Navigator.pop(ctx);
             },
-            child: const Text('Add'),
           ),
         ],
       ),
@@ -487,23 +508,28 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
           controller: titleController,
           decoration: const InputDecoration(labelText: 'Group Name'),
           autofocus: true,
-          inputFormatters: [LengthLimitingTextInputFormatter(30)],
+          inputFormatters: [LengthLimitingTextInputFormatter(AppLimits.maxNameLength)],
           textCapitalization: TextCapitalization.words,
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          TextButton(
-            onPressed: () {
-              if (titleController.text.trim().isNotEmpty) {
-                _hubService.updateTodoGroupTitle(
+          AsyncActionButton(
+            label: 'Save',
+            onPressed: () async {
+              if (titleController.text.trim().isEmpty) {
+                _showValidation(ctx, 'Please enter a group name.');
+                return;
+              }
+              final ok = await runSafeSave(
+                ctx,
+                () => _hubService.updateTodoGroupTitle(
                   festivalId: widget.festival.id,
                   groupId: group.id,
                   title: titleController.text.trim(),
-                );
-                Navigator.pop(ctx);
-              }
+                ),
+              );
+              if (ok && ctx.mounted) Navigator.pop(ctx);
             },
-            child: const Text('Save'),
           ),
         ],
       ),
@@ -546,13 +572,16 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
                                   style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.grey, fontSize: 11)),
                               ],
                             ),
-                            trailing: StreamBuilder<String>(
-                              stream: _authService.getUserRoleStream(),
-                              builder: (context, snapshot) {
-                                final role = snapshot.data ?? 'Viewer';
-                                final user = _authService.getCurrentUser();
-                                final canManage = role == 'Admin' || (user?.uid == note.createdBy && DateTime.now().difference(note.createdAt).inHours <= 1);
-                                
+                            trailing: Builder(
+                              builder: (context) {
+                                final user = context.watch<CurrentUserProvider>();
+                                final canManage = PermissionService.canManageHubItem(
+                                  createdBy: note.createdBy,
+                                  createdAt: note.createdAt,
+                                  currentUserUid: user.uidOrEmpty,
+                                  currentUserRole: user.role,
+                                );
+
                                 if (!canManage) return const SizedBox.shrink();
 
                                 return PopupMenuButton<String>(
@@ -560,9 +589,8 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
                                     if (val == 'edit') {
                                       _showEditNoteDialog(note);
                                     } else if (val == 'delete') {
-                                      _showDeleteConfirmation('Delete "${note.title}"?', () {
-                                        _hubService.deleteNote(festivalId: widget.festival.id, noteId: note.id);
-                                      });
+                                      _showDeleteConfirmation('Delete "${note.title}"?',
+                                          () => _hubService.deleteNote(festivalId: widget.festival.id, noteId: note.id));
                                     }
                                   },
                                   itemBuilder: (context) => [
@@ -600,7 +628,7 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
                 controller: titleController,
                 decoration: const InputDecoration(labelText: 'Title'),
                 autofocus: true,
-                inputFormatters: [LengthLimitingTextInputFormatter(30)],
+                inputFormatters: [LengthLimitingTextInputFormatter(AppLimits.maxNameLength)],
                 textCapitalization: TextCapitalization.sentences,
               ),
               const SizedBox(height: 8),
@@ -608,7 +636,7 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
                 controller: contentController,
                 decoration: const InputDecoration(labelText: 'Content'),
                 maxLines: 4,
-                maxLength: 300,
+                maxLength: AppLimits.maxNoteLength,
                 textCapitalization: TextCapitalization.sentences,
               ),
             ],
@@ -616,27 +644,31 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          TextButton(
+          AsyncActionButton(
+            label: 'Save',
             onPressed: () async {
-              if (titleController.text.trim().isNotEmpty) {
-                final user = _authService.getCurrentUser();
-                final userName = await _authService.getCurrentUserName();
-                _hubService.addNote(
+              if (titleController.text.trim().isEmpty) {
+                _showValidation(ctx, 'Please enter a title.');
+                return;
+              }
+              final user = ctx.read<CurrentUserProvider>();
+              final ok = await runSafeSave(
+                ctx,
+                () => _hubService.addNote(
                   festivalId: widget.festival.id,
                   note: NoteModel(
                     id: '',
                     title: titleController.text.trim(),
                     content: contentController.text.trim(),
-                    createdBy: user?.uid ?? '',
-                    creatorName: userName,
+                    createdBy: user.uidOrEmpty,
+                    creatorName: user.username,
                     createdAt: DateTime.now(),
                     updatedAt: DateTime.now(),
                   ),
-                );
-                Navigator.pop(ctx);
-              }
+                ),
+              );
+              if (ok && ctx.mounted) Navigator.pop(ctx);
             },
-            child: const Text('Save'),
           ),
         ],
       ),
@@ -658,7 +690,7 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
                 controller: titleController,
                 decoration: const InputDecoration(labelText: 'Title'),
                 autofocus: true,
-                inputFormatters: [LengthLimitingTextInputFormatter(30)],
+                inputFormatters: [LengthLimitingTextInputFormatter(AppLimits.maxNameLength)],
                 textCapitalization: TextCapitalization.sentences,
               ),
               const SizedBox(height: 8),
@@ -666,7 +698,7 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
                 controller: contentController,
                 decoration: const InputDecoration(labelText: 'Content'),
                 maxLines: 4,
-                maxLength: 300,
+                maxLength: AppLimits.maxNoteLength,
                 textCapitalization: TextCapitalization.sentences,
               ),
             ],
@@ -674,21 +706,26 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          TextButton(
-            onPressed: () {
-              if (titleController.text.trim().isNotEmpty) {
-                _hubService.updateNote(
+          AsyncActionButton(
+            label: 'Save',
+            onPressed: () async {
+              if (titleController.text.trim().isEmpty) {
+                _showValidation(ctx, 'Please enter a title.');
+                return;
+              }
+              final ok = await runSafeSave(
+                ctx,
+                () => _hubService.updateNote(
                   festivalId: widget.festival.id,
                   noteId: note.id,
                   data: {
                     'title': titleController.text.trim(),
                     'content': contentController.text.trim(),
                   },
-                );
-                Navigator.pop(ctx);
-              }
+                ),
+              );
+              if (ok && ctx.mounted) Navigator.pop(ctx);
             },
-            child: const Text('Save'),
           ),
         ],
       ),
@@ -767,235 +804,27 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                 itemCount: allVendors.length,
                 itemBuilder: (context, index) {
-                  return _buildGlobalVendorCard(allVendors[index]);
+                  final vendor = allVendors[index];
+                  final user = context.watch<CurrentUserProvider>();
+                  return VendorTile(
+                    vendor: vendor,
+                    canDelete: PermissionService.canManageHubItem(
+                      createdBy: vendor.createdBy,
+                      createdAt: vendor.createdAt,
+                      currentUserUid: user.uidOrEmpty,
+                      currentUserRole: user.role,
+                    ),
+                    onDelete: () => _showDeleteConfirmation(
+                        'Delete "${vendor.name}"?', () => _hubService.deleteVendor(vendor.id)),
+                  );
                 },
               );
             },
           ),
         ),
-        _buildAddButton('Add Vendor', () => _showAddVendorDialog()),
+        _buildAddButton('Add Vendor', () => showAddVendorDialog(context)),
       ],
     );
-  }
-
-  Widget _buildGlobalVendorCard(VendorModel vendor) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        leading: CircleAvatar(
-          backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-          child: Icon(Icons.person, color: Theme.of(context).colorScheme.onPrimaryContainer),
-        ),
-        title: Text(vendor.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-        subtitle: Text('📞 ${vendor.phone}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              icon: const Icon(Icons.phone, color: Colors.green),
-              tooltip: 'Call',
-              onPressed: () => _launchUrl('tel:${vendor.phone}'),
-            ),
-            IconButton(
-              icon: const Icon(Icons.chat, color: Colors.teal),
-              tooltip: 'WhatsApp',
-              onPressed: () => _launchUrl('https://wa.me/91${vendor.phone}'),
-            ),
-            _buildVendorPopupMenu(vendor),
-          ],
-        ),
-        onTap: () => _showVendorDetailDialog(vendor),
-      ),
-    );
-  }
-
-  void _showVendorDetailDialog(VendorModel vendor) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(vendor.name),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Phone: ${vendor.phone}', style: const TextStyle(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            if (vendor.notes.isNotEmpty) ...[
-              const Text('Notes:', style: TextStyle(fontWeight: FontWeight.bold)),
-              Text(vendor.notes),
-              const SizedBox(height: 8),
-            ],
-            Text('Added by: ${vendor.creatorName}', style: const TextStyle(color: Colors.grey, fontSize: 12)),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildVendorPopupMenu(VendorModel vendor) {
-    return StreamBuilder<String>(
-      stream: _authService.getUserRoleStream(),
-      builder: (context, snapshot) {
-        final role = snapshot.data ?? 'Viewer';
-        final user = _authService.getCurrentUser();
-        final canDelete = role == 'Admin' || (user?.uid == vendor.createdBy && DateTime.now().difference(vendor.createdAt).inHours <= 1);
-
-        if (!canDelete) return const SizedBox.shrink();
-
-        return PopupMenuButton<String>(
-          onSelected: (val) {
-             if (val == 'delete' && canDelete) {
-              _showDeleteConfirmation('Delete "${vendor.name}"?', () {
-                _hubService.deleteVendor(vendor.id);
-              });
-            } else if (val == 'delete' && !canDelete) {
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Only Admin or Creator within 1 hour can delete')));
-            }
-          },
-          itemBuilder: (context) => [
-            if (canDelete)
-              const PopupMenuItem(value: 'delete', child: Text('Delete Vendor', style: TextStyle(color: Colors.red))),
-          ],
-        );
-      }
-    );
-  }
-
-  void _showAddVendorDialog() {
-    final nameController = TextEditingController();
-    final phoneController = TextEditingController();
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add Vendor'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameController,
-                decoration: InputDecoration(
-                  labelText: 'Vendor Name',
-                  suffixIcon: IconButton(
-                    icon: const Icon(Icons.contact_phone),
-                    tooltip: 'Import from Contacts',
-                    onPressed: () async {
-                      if (kIsWeb) {
-                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Contact picker not available on Web')));
-                        return;
-                      }
-
-                      final hasPerm = await FlutterContacts.permissions.has(PermissionType.read);
-                      if (!hasPerm) {
-                        final status = await FlutterContacts.permissions.request(PermissionType.read);
-                        if (status.name != 'granted' && status.name != 'limited') {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Contacts permission denied')));
-                          }
-                          return;
-                        }
-                      }
-                      
-                      try {
-                        final contact = await FlutterContacts.native.showPicker(properties: {ContactProperty.phone});
-                        if (contact != null && context.mounted) {
-                          setState(() {
-                            nameController.text = (contact.displayName ?? '').length > 30 ? (contact.displayName ?? '').substring(0, 30) : (contact.displayName ?? '');
-                            if (contact.phones.isNotEmpty) {
-                              String p = contact.phones.first.number.replaceAll(RegExp(r'[^0-9]'), '');
-                              if (p.length > 10) p = p.substring(p.length - 10);
-                              phoneController.text = p;
-                            }
-                          });
-                        }
-                      } catch (e) {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to pick contact: $e')));
-                        }
-                      }
-                    },
-                  )
-                ),
-                autofocus: true,
-                inputFormatters: [LengthLimitingTextInputFormatter(30)],
-                textCapitalization: TextCapitalization.words,
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: phoneController,
-                decoration: const InputDecoration(labelText: 'Phone Number (10 digits)'),
-                keyboardType: TextInputType.phone,
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                  LengthLimitingTextInputFormatter(10),
-                ],
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          TextButton(
-            onPressed: () async {
-              final name = nameController.text.trim();
-              final phone = phoneController.text.trim();
-              if (name.isEmpty || phone.isEmpty) return;
-
-              Future<void> saveVendor() async {
-                final user = _authService.getCurrentUser();
-                final userName = await _authService.getCurrentUserName();
-                _hubService.addGlobalVendor(
-                  VendorModel(
-                    id: '',
-                    name: name,
-                    phone: phone,
-                    notes: '',
-                    createdBy: user?.uid ?? '',
-                    creatorName: userName,
-                    createdAt: DateTime.now(),
-                  ),
-                );
-                if (mounted) Navigator.pop(ctx);
-              }
-
-              if (phone.length < 10) {
-                showDialog(
-                  context: context,
-                  builder: (confirmCtx) => AlertDialog(
-                    title: const Text('Short Phone Number'),
-                    content: const Text('This phone number is less than 10 digits. Are you sure you want to save it?'),
-                    actions: [
-                      TextButton(onPressed: () => Navigator.pop(confirmCtx), child: const Text('Cancel')),
-                      TextButton(
-                        onPressed: () {
-                          Navigator.pop(confirmCtx);
-                          saveVendor();
-                        },
-                        child: const Text('Yes, Save'),
-                      ),
-                    ],
-                  )
-                );
-              } else {
-                saveVendor();
-              }
-            },
-            child: const Text('Add'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _launchUrl(String url) async {
-    final uri = Uri.parse(url);
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    }
   }
 
   // ==========================================
@@ -1013,13 +842,12 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('${memories.length} / ${HubService.maxMemories} Photos',
+                  Text('${memories.length} / ${AppLimits.maxMemories} Photos',
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
-                  StreamBuilder<String>(
-                    stream: _authService.getUserRoleStream(),
-                    builder: (context, snapshot) {
-                      final role = snapshot.data ?? 'Viewer';
-                      if (role == 'Viewer' || memories.length >= HubService.maxMemories) {
+                  Builder(
+                    builder: (context) {
+                      final user = context.watch<CurrentUserProvider>();
+                      if (!user.canWrite || memories.length >= AppLimits.maxMemories) {
                         return const SizedBox.shrink();
                       }
                       return _isUploadingMemory 
@@ -1081,23 +909,25 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
                                     Positioned(
                                       top: 8,
                                       right: 8,
-                                      child: StreamBuilder<String>(
-                                        stream: _authService.getUserRoleStream(),
-                                        builder: (context, snapshot) {
-                                          final role = snapshot.data ?? 'Viewer';
-                                          final user = _authService.getCurrentUser();
-                                          final canDelete = role == 'Admin' || (user?.uid == memory.createdBy && DateTime.now().difference(memory.createdAt).inHours <= 1);
-                                          
+                                      child: Builder(
+                                        builder: (context) {
+                                          final user = context.watch<CurrentUserProvider>();
+                                          final canDelete = PermissionService.canManageHubItem(
+                                            createdBy: memory.createdBy,
+                                            createdAt: memory.createdAt,
+                                            currentUserUid: user.uidOrEmpty,
+                                            currentUserRole: user.role,
+                                          );
+
                                           if (!canDelete) return const SizedBox.shrink();
       
                                           return GestureDetector(
-                                            onTap: () => _showDeleteConfirmation('Delete this memory photo permanently?', () {
-                                              _hubService.deleteMemory(festivalId: widget.festival.id, memoryId: memory.id);
-                                            }),
+                                            onTap: () => _showDeleteConfirmation('Delete this memory photo permanently?',
+                                                () => _hubService.deleteMemory(festivalId: widget.festival.id, memoryId: memory.id)),
                                             child: Container(
                                               padding: const EdgeInsets.all(6),
                                               decoration: BoxDecoration(
-                                                color: Colors.black.withOpacity(0.6),
+                                                color: Colors.black.withValues(alpha: 0.6),
                                                 shape: BoxShape.circle,
                                               ),
                                               child: const Icon(Icons.delete, color: Colors.white, size: 20),
@@ -1144,8 +974,9 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
       return;
     }
 
-    final pickedFile = await StorageService().pickMemoryImage();
-    if (pickedFile == null) return;
+    if (!mounted) return;
+    final picked = await pickPhoto(context, preset: ImagePreset.memory, allowCamera: false);
+    if (picked == null) return;
 
     // Show caption dialog
     if (!mounted) return;
@@ -1156,7 +987,7 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
         title: const Text('Add Caption (optional)'),
         content: TextField(
           controller: captionController,
-          inputFormatters: [LengthLimitingTextInputFormatter(60)],
+          inputFormatters: [LengthLimitingTextInputFormatter(AppLimits.maxCaptionLength)],
           textCapitalization: TextCapitalization.sentences,
         ),
         actions: [
@@ -1178,46 +1009,43 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
     if (captionResult == null) return; // User pressed Cancel
     final caption = captionResult;
 
+    if (!mounted) return;
     setState(() {
       _isUploadingMemory = true;
     });
-
-    if (!mounted) return;
+    final user = context.read<CurrentUserProvider>();
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Uploading memory photo...')),
     );
 
     try {
-      final imageUrl = await StorageService().uploadMemoryImage(
-        pickedFile,
-        'memory_${widget.festival.id}_${DateTime.now().millisecondsSinceEpoch}',
-      );
-
-      final user = _authService.getCurrentUser();
-      final userName = await _authService.getCurrentUserName();
-      await _hubService.addMemory(
-        festivalId: widget.festival.id,
-        memory: MemoryModel(
-          id: '',
-          imageUrl: imageUrl,
-          caption: caption,
-          createdBy: user?.uid ?? '',
-          creatorName: userName,
-          createdAt: DateTime.now(),
+      // Photo first, as its own step, then the Firestore save (CONVENTIONS §1).
+      final imageUrl = await runSafeUpload(
+        context,
+        () => StorageService().uploadMemoryImage(
+          picked.file,
+          'memory_${widget.festival.id}_${DateTime.now().millisecondsSinceEpoch}',
         ),
       );
+      if (imageUrl == null || !mounted) return;
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Memory photo saved!')),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to upload: $e')),
-        );
-      }
+      await runSafeSave(
+        context,
+        () async {
+          await _hubService.addMemory(
+            festivalId: widget.festival.id,
+            memory: MemoryModel(
+              id: '',
+              imageUrl: imageUrl,
+              caption: caption,
+              createdBy: user.uidOrEmpty,
+              creatorName: user.username,
+              createdAt: DateTime.now(),
+            ),
+          );
+        },
+        successMessage: 'Memory photo saved!',
+      );
     } finally {
       if (mounted) {
         setState(() {
@@ -1249,11 +1077,10 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
   }
 
   Widget _buildAddButton(String label, VoidCallback onPressed) {
-    return StreamBuilder<String>(
-      stream: _authService.getUserRoleStream(),
-      builder: (context, snapshot) {
-        final role = snapshot.data ?? 'Viewer';
-        if (role == 'Viewer') return const SizedBox.shrink();
+    return Builder(
+      builder: (context) {
+        // Hidden until the role has loaded, and for Viewers (CONVENTIONS §7).
+        if (!context.watch<CurrentUserProvider>().canWrite) return const SizedBox.shrink();
 
         return Padding(
           padding: const EdgeInsets.all(12.0),
@@ -1270,7 +1097,8 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
     );
   }
 
-  void _showDeleteConfirmation(String message, VoidCallback onConfirm) {
+  /// Asks for confirmation, then runs [action] through the safe-save helper.
+  void _showDeleteConfirmation(String message, Future<void> Function() action) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -1278,16 +1106,20 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
         content: Text(message),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          TextButton(
+          AsyncActionButton(
+            label: 'Delete',
             style: TextButton.styleFrom(foregroundColor: Colors.red),
-            onPressed: () {
-              onConfirm();
-              Navigator.pop(ctx);
+            onPressed: () async {
+              final ok = await runSafeSave(ctx, action);
+              if (ok && ctx.mounted) Navigator.pop(ctx);
             },
-            child: const Text('Delete'),
           ),
         ],
       ),
     );
+  }
+
+  void _showValidation(BuildContext context, String message) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 }

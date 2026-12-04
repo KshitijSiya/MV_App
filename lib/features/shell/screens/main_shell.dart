@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:mv_app/core/providers/current_user_provider.dart';
 import 'package:mv_app/core/services/safe_save.dart';
 import 'package:mv_app/core/widgets/online_only.dart';
-import 'package:mv_app/features/finance/screens/dashboard_screen.dart';
+import 'package:mv_app/features/finance/screens/dashboard/dashboard_screen.dart';
 import 'package:mv_app/features/auth/services/user_service.dart';
 import 'package:mv_app/features/admin/services/trash_maintenance.dart';
 

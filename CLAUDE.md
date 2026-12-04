@@ -36,8 +36,8 @@ The app ships as an Android APK (shared over WhatsApp) and a website (`mvmm-app.
   - `utils/`: file saving, empty states, loading messages, `SharedStream` (one listener shared by several widgets)
 - `lib/features/auth/`: login, sign-up, email verification, `AuthService`, `UserService` (roles, admin transfer).
 - `lib/features/shell/`: `MainShell` (shows the admin-transfer offer and hosts the dashboard).
-- `lib/features/finance/`: dashboard (year picker, budget card, festival list), festival screen (Finance + Hub tabs), add/edit/details/log screens for receipts, `FinanceService`, export (PDF/CSV), Cloudinary `StorageService`, `PermissionService`, `utils/budget.dart` (`computeBudget`).
-- `lib/features/hub/`: Hub tab (to-dos, notes, vendors, memories), global vendor directory, member directory, `HubService`, `widgets/add_vendor_dialog.dart` (shared by both vendor lists).
+- `lib/features/finance/`: `screens/dashboard/` (dashboard, festival list and card, festival dialogs, clone, export), `screens/festival/` (festival screen: Finance + Hub tabs, expenses, collections, add-collection dialog, admin menu + lock banner, schedule skeleton), add/edit/details/log screens for receipts, `FinanceService`, export (PDF/CSV), Cloudinary `StorageService`, `PermissionService`, `utils/budget.dart` (`computeBudget`).
+- `lib/features/hub/`: `screens/hub/` (Hub tab switcher + one file per section: to-dos, notes, vendors, memories), global vendor directory, member directory (+ `widgets/member_contact_dialog.dart`), `HubService`, `widgets/add_vendor_dialog.dart` (shared by both vendor lists).
 - `lib/features/admin/`: Admin Management (Users tab, Trash tab).
 - `lib/features/more/`: profile and settings, theme provider.
 - `tools/`: scripts that run on a laptop (backup, restore, backfills, rules tests). Added from T01.

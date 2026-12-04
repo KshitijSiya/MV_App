@@ -8,7 +8,7 @@ import 'package:mv_app/features/more/providers/theme_provider.dart';
 import 'package:mv_app/features/hub/screens/global_vendors_screen.dart';
 import 'package:mv_app/features/hub/screens/member_directory_screen.dart';
 import 'package:mv_app/features/admin/screens/admin_panel_screen.dart';
-import 'package:mv_app/features/finance/screens/dashboard_screen.dart';
+import 'package:mv_app/features/finance/screens/dashboard/dashboard_screen.dart';
 import 'package:intl/intl.dart';
 
 class ProfileScreen extends StatefulWidget {

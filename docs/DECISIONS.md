@@ -67,7 +67,7 @@ A future session must not reverse one without asking the owner. When a decision 
 | # | Decision | Why |
 |---|---|---|
 | D33 | Unused v2 code (categories, shopping lists, old funds, migration) is **deleted** (T02); git history keeps it. | It confused every change. The owner will rebuild anything needed later. |
-| D34 | **Keep on purpose (future skeletons):** festival `type == 'advanced'` and its Schedule tab (`_buildScheduleTab` in `festival_hub_screen.dart`). | The owner's planned multi-day festival planner. |
+| D34 | **Keep on purpose (future skeletons):** festival `type == 'advanced'` and its Schedule tab (`ScheduleTab` in `features/finance/screens/festival/schedule_tab.dart`). | The owner's planned multi-day festival planner. |
 | D35 | Big screens are split into one file per section (T11). | Easier and safer future edits. |
 | D36 | **Branch per task**, merged with `--no-ff`. All fixes ship together as **v3.9** (annotated tag) after T13. **v4** is reserved for new features. | Professional workflow; one tested release. |
 | D37 | v3.9 is a **forced update** (`min_required_version = 3.9.0`). | v3.8 APKs would write the old to-do format and be rejected by the new rules. |

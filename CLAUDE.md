@@ -55,7 +55,10 @@ The app ships as an Android APK (shared over WhatsApp) and a website (`mvmm-app.
 1. Read `docs/tasks/Txx-*.md` fully, then check in `docs/ROADMAP.md` that its prerequisite tasks are ✅. If not, stop and tell the user.
 2. `git checkout main && git pull`, then `git checkout -b task/txx-<slug>` (branch name is in the roadmap).
 3. Re-check the line references in the task file against the current code, since earlier tasks move code around. Then implement exactly what the task file says. If something seems to need a new decision, ask the user; don't guess.
-4. Run `flutter analyze` and make sure there are no new issues. Build `flutter build web` and `flutter build apk --debug`.
+4. Run `flutter analyze` and make sure there are no new issues (every task). Builds are slow, so run them only when needed:
+   - If the task adds or changes a package or touches `pubspec.yaml`, `android/`, `web/`, `main.dart` or other platform-specific code: build the affected platform(s) (`flutter build web`, `flutter build apk --debug`) and open the web build to check it starts without console errors.
+   - Otherwise skip the builds (`flutter analyze` catches compile errors).
+   - T13 (release) and any Android toolchain fix always build both.
 5. Do the task file's **Verification** checks. Tell the user which ones need them (for example logging in as Member, or using a phone).
 6. Update `docs/ROADMAP.md` (status ✅, date, and any user actions done), plus any docs the task changed (`ARCHITECTURE`, `CONVENTIONS`, `DECISIONS`).
 7. Commit with the message `Txx: <short summary>`, then `git checkout main && git merge --no-ff task/txx-<slug>` and `git push origin main`. Ask before pushing if the user hasn't already said to.

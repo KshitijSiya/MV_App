@@ -21,7 +21,7 @@ app_config/maintenance                  # [T09] lastPurgeAt (once-a-day auto pur
 festivals/{festivalId}
   id, name, year, type ('simple'|'advanced'), iconName, isPinned, isDeleted,
   createdBy, createdAt,
-  startDate, endDate                    # [T06] no longer written; ignored when reading
+  startDate, endDate                    # old festivals only: no longer written (T06, D17); read as optional, used nowhere
   nameLower                             # [T08] for "same festival in other years"
   deletedAt, deletedBy                  # [T09]
   lastActivityAt                        # server time; set at creation and in the same transaction as every add/edit/delete/restore
@@ -68,7 +68,7 @@ Old v2 collections (`bill_categories`, top-level `funds`, `bill_logs`, `shopping
 ### Times and atomic writes (from T04)
 - Every stored time (`createdAt`, `updatedAt`, `deletedAt`, log `timestamp`, `lastActivityAt`, sign-up times, the admin-transfer `timestamp`) is `FieldValue.serverTimestamp()`. Models read times with `readTime` (`core/utils/firestore_time.dart`): a pending server time shows as "now" until the server value arrives.
   - Exception until T07: to-do **item** `createdAt` inside the `items` array (Firestore can't put server times in arrays).
-  - User-chosen dates (`receiptDate`, `dateReceived`) and festival `startDate`/`endDate` stay normal dates.
+  - User-chosen dates (`receiptDate`, `dateReceived`) stay normal dates. `dateReceived` is picked in the collection/refund dialog (default today, no future; T06, D9).
 - Every money change is **one transaction**: the change, its log entry and `festivals/{id}.lastActivityAt` (`FinanceService.queue*` methods + `core/services/firestore_writer.dart`). The `queue*` methods take a `FirestoreWriter`; `commitWrites` runs them in a transaction (T05).
 - **Every app write is a transaction** (from T05): `commitWrites(firestore, (w) {...})` for write-only saves, `runWriteTransaction(firestore, (tx, w) async {...})` when the save reads first (`tx.get` before any write). Queries can't run inside a transaction, so a save that needs a query (pin, delete festival) reads it from the server first. Exceptions: sign-up (Auth + one batch, needs the network anyway) and the theme preference (`ThemeProvider`, harmless and idempotent if it syncs later).
 - Receipt edits write only the changed fields (`toUpdateMap`); `createdAt`/`createdBy` are never rewritten.
@@ -84,7 +84,7 @@ Old v2 collections (`bill_categories`, top-level `funds`, `bill_logs`, `shopping
 | `core/widgets/update_checker.dart` + `core/services/update_service.dart` | Reads `app_config/settings`; soft or forced update prompt |
 | `features/auth/auth_gate.dart` | Not signed in → Login; signed in but unverified → VerifyEmail; else MainShell |
 | `features/shell/screens/main_shell.dart` | Listens to `app_config/admin_transfer` and shows the accept/decline dialog to the named user; body = Dashboard |
-| `features/finance/screens/dashboard_screen.dart` | Year picker, yearly budget card, festival list (pin, rename, delete, auto-open pinned), add/clone festival (Admin), export PDF/CSV, Android-app banner |
+| `features/finance/screens/dashboard_screen.dart` | Year picker, yearly budget card, festival list (pinned on top, then oldest-created → newest, D16; pin, rename, delete, auto-open pinned), add/clone festival (Admin; a clone copies name, icon and type only, in one transaction, skipping names that already exist that year, D18), export PDF/CSV, Android-app banner |
 | `features/finance/screens/festival_hub_screen.dart` | One festival: Finance tab (budget card, Add Receipt, Add Fund/Refund, Expenses/Collections lists, delete collection) + Hub tab (+ Schedule tab for `type == 'advanced'`, kept as a future skeleton) |
 | `add_bill_screen` / `edit_bill_screen` / `bill_details_screen` | Receipt add / edit / view (delete, settle reimbursement, View log) |
 | `entry_log_screen` | Log list for a receipt or a collection (`EntryLogScreen.receipt` / `.collection`); opened from receipt details and the Collections ⋮ menu (View log for everyone) |

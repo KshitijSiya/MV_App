@@ -279,8 +279,16 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
                   ),
                 ),
                 subtitle: item.isDone && item.completedByName.isNotEmpty
-                    ? Text('✓ by ${item.completedByName}', 
-                        style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 11))
+                    ? Row(
+                        children: [
+                          Icon(Icons.check, size: 12, color: Theme.of(context).colorScheme.primary),
+                          const SizedBox(width: 2),
+                          Flexible(
+                            child: Text('by ${item.completedByName}',
+                                style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 11)),
+                          ),
+                        ],
+                      )
                     : null,
                 dense: true,
               );

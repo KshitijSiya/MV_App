@@ -1,14 +1,16 @@
 // lib/core/utils/empty_states.dart
 import 'package:flutter/material.dart';
 
+/// A centred icon + message for an empty list. Uses a Material icon, not an
+/// emoji, so it shows on web too (CONVENTIONS §15).
 class EmptyState extends StatelessWidget {
-  final String emoji;
+  final IconData icon;
   final String message;
   final String? subtitle;
 
   const EmptyState({
     super.key,
-    required this.emoji,
+    required this.icon,
     required this.message,
     this.subtitle,
   });
@@ -21,10 +23,7 @@ class EmptyState extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Text(
-              emoji,
-              style: const TextStyle(fontSize: 48),
-            ),
+            Icon(icon, size: 48, color: Theme.of(context).colorScheme.outline),
             const SizedBox(height: 16),
             Text(
               message,
@@ -51,30 +50,30 @@ class EmptyState extends StatelessWidget {
 // Predefined empty states
 class EmptyStates {
   static const Widget noFunds = EmptyState(
-    emoji: '🎯',
+    icon: Icons.savings_outlined,
     message: 'No funds yet',
     subtitle: 'Tap + to add your first fund',
   );
 
   static const Widget noBills = EmptyState(
-    emoji: '📝',
+    icon: Icons.receipt_long_outlined,
     message: 'No bills yet',
     subtitle: 'Add bills to track expenses',
   );
 
   static const Widget noBillsInCategory = EmptyState(
-    emoji: '📝',
+    icon: Icons.receipt_long_outlined,
     message: 'No bills in this category yet',
   );
 
   static const Widget noCategories = EmptyState(
-    emoji: '📂',
+    icon: Icons.folder_open_outlined,
     message: 'No categories yet',
     subtitle: 'Create one to start tracking expenses',
   );
 
   static const Widget noCategoriesThisYear = EmptyState(
-    emoji: '📂',
+    icon: Icons.folder_open_outlined,
     message: 'No festival categories found for this year',
   );
 }

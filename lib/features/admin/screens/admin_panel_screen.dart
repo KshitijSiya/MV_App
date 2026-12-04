@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -7,8 +6,7 @@ import 'package:mv_app/core/services/safe_save.dart';
 import 'package:mv_app/core/widgets/online_only.dart';
 import 'package:mv_app/features/auth/models/user_model.dart';
 import 'package:mv_app/features/auth/services/user_service.dart';
-import 'package:mv_app/features/finance/models/festival_bill_model.dart';
-import 'package:mv_app/features/finance/services/finance_service.dart';
+import 'package:mv_app/features/admin/screens/trash_tab.dart';
 
 class AdminPanelScreen extends StatefulWidget {
   const AdminPanelScreen({super.key});
@@ -20,12 +18,10 @@ class AdminPanelScreen extends StatefulWidget {
 class _AdminPanelScreenState extends State<AdminPanelScreen> with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final UserService _userService = UserService();
-  final FinanceService _financeService = FinanceService();
 
   // Created once, not in build() (CONVENTIONS §12, T08).
   late final Stream<List<UserModel>> _usersStream = _userService.getAllUsersStream();
   late final Stream<AdminTransferModel?> _pendingTransferStream = _userService.getPendingAdminTransferStream();
-  final NumberFormat _currencyFormat = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
   CurrentUserProvider? _currentUser;
   bool _leaving = false;
 
@@ -150,55 +146,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with SingleTickerPr
     }
   }
 
-  // --- TRASH RESTORE ---
-  Future<void> _restoreBill(FestivalBillModel bill) async {
-    final me = context.read<CurrentUserProvider>();
-
-    await runSafeSave(
-      context,
-      () => _financeService.restoreFestivalBill(
-        festivalId: bill.festivalId,
-        billId: bill.id,
-        restoredBy: me.uidOrEmpty,
-        restoredByUsername: me.username,
-      ),
-      successMessage: 'Restored "${bill.title}" to active records',
-    );
-  }
-
-  // --- TRASH PERMANENT DELETE ---
-  Future<void> _permanentlyDeleteBill(FestivalBillModel bill) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete Forever?'),
-        content: Text('Are you sure you want to permanently delete "${bill.title}"? This action cannot be undone.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text('Delete Forever'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed == true && mounted) {
-      await runSafeSave(
-        context,
-        () => _financeService.permanentlyDeleteFestivalBill(
-          festivalId: bill.festivalId,
-          billId: bill.id,
-        ),
-        successMessage: 'Permanently deleted "${bill.title}"',
-      );
-    }
-  }
-
   Color _getRoleColor(String role) {
     switch (role) {
       case 'Admin':
@@ -223,22 +170,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with SingleTickerPr
     }
   }
 
-  final Map<String, String> _festivalNameCache = {};
-
-  Future<String> _getFestivalName(String festivalId) async {
-    if (_festivalNameCache.containsKey(festivalId)) {
-      return _festivalNameCache[festivalId]!;
-    }
-    try {
-      final doc = await FirebaseFirestore.instance.collection('festivals').doc(festivalId).get();
-      final name = doc.data()?['name'] ?? 'Festival';
-      _festivalNameCache[festivalId] = name;
-      return name;
-    } catch (_) {
-      return 'Festival';
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -248,7 +179,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with SingleTickerPr
           controller: _tabController,
           tabs: const [
             Tab(icon: Icon(Icons.people_alt_outlined), text: 'Users'),
-            Tab(icon: Icon(Icons.delete_outline), text: 'Trash Bin'),
+            Tab(icon: Icon(Icons.delete_outline), text: 'Trash'),
           ],
         ),
       ),
@@ -256,7 +187,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with SingleTickerPr
         controller: _tabController,
         children: [
           _buildUsersTab(),
-          _buildTrashTab(),
+          const TrashTab(),
         ],
       ),
     );
@@ -517,133 +448,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with SingleTickerPr
         '$count $label',
         style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: color),
       ),
-    );
-  }
-
-  // --- 2. TRASH BIN TAB ---
-  Widget _buildTrashTab() {
-    return StreamBuilder<List<FestivalBillModel>>(
-      stream: _financeService.getAllDeletedFestivalBillsStream(),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator());
-        }
-
-        if (snapshot.hasError) {
-          return Center(child: Text('Error loading deleted receipts: ${snapshot.error}'));
-        }
-
-        final deletedBills = snapshot.data ?? [];
-
-        if (deletedBills.isEmpty) {
-          return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.delete_outline, size: 64, color: Colors.grey.shade400),
-                const SizedBox(height: 16),
-                Text(
-                  'Trash Bin is empty',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.grey.shade600),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Soft-deleted receipts will appear here for review.',
-                  style: TextStyle(fontSize: 13, color: Colors.grey.shade500),
-                ),
-              ],
-            ),
-          );
-        }
-
-        return ListView.builder(
-          padding: const EdgeInsets.all(16),
-          itemCount: deletedBills.length,
-          itemBuilder: (context, index) {
-            final bill = deletedBills[index];
-            final deletedDateStr = bill.deletedAt != null
-                ? DateFormat.yMMMd().add_jm().format(bill.deletedAt!)
-                : DateFormat.yMMMd().format(bill.updatedAt);
-
-            return Card(
-              margin: const EdgeInsets.only(bottom: 12),
-              child: Padding(
-                padding: const EdgeInsets.all(12.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            bill.title,
-                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                        Text(
-                          _currencyFormat.format(bill.totalAmount),
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.red,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    FutureBuilder<String>(
-                      future: _getFestivalName(bill.festivalId),
-                      builder: (context, festSnap) {
-                        final festName = festSnap.data ?? 'Festival';
-                        return Text(
-                          '$festName (${bill.year}) • Deleted by: ${bill.deletedBy ?? 'Committee Member'} • $deletedDateStr',
-                          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-                        );
-                      },
-                    ),
-                    if (bill.description.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        bill.description,
-                        style: const TextStyle(fontSize: 13),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                    const Divider(height: 16),
-                    OnlineOnly(child: Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        OutlinedButton.icon(
-                          onPressed: () => _restoreBill(bill),
-                          icon: const Icon(Icons.restore, size: 18, color: Colors.green),
-                          label: const Text('Restore', style: TextStyle(color: Colors.green)),
-                          style: OutlinedButton.styleFrom(
-                            side: const BorderSide(color: Colors.green),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        FilledButton.icon(
-                          onPressed: () => _permanentlyDeleteBill(bill),
-                          icon: const Icon(Icons.delete_forever, size: 18),
-                          label: const Text('Delete Forever'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: Colors.red,
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        ),
-                      ],
-                    )),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
     );
   }
 }

@@ -74,7 +74,8 @@ String friendlySaveError(Object error) {
 /// - [action] must write through a transaction (`commitWrites` /
 ///   `runWriteTransaction` in the services, or [runSafeTransaction]), never a
 ///   plain write or batch, which Firestore would queue offline
-/// - times out after [AppLimits.saveTimeout]
+/// - times out after [timeout] ([AppLimits.saveTimeout] by default; pass
+///   [AppLimits.bulkJobTimeout] for a job split into several transactions)
 /// - never throws to the caller: returns true on success, false on failure
 /// - shows a SnackBar with a plain message on failure, and [successMessage] on success
 ///
@@ -84,6 +85,7 @@ Future<bool> runSafeSave(
   BuildContext context,
   Future<void> Function() action, {
   String? successMessage,
+  Duration? timeout,
 }) async {
   // Read everything from context before the first await.
   final messenger = ScaffoldMessenger.maybeOf(context);
@@ -93,7 +95,7 @@ Future<bool> runSafeSave(
     if (!await isServerReachable()) {
       throw const SafeSaveException(SafeSaveMessages.noInternet);
     }
-    await action().timeout(AppLimits.saveTimeout);
+    await action().timeout(timeout ?? AppLimits.saveTimeout);
     if (successMessage != null) {
       messenger?.showSnackBar(SnackBar(content: Text(successMessage)));
     }

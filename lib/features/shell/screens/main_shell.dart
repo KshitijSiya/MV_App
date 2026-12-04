@@ -5,6 +5,7 @@ import 'package:mv_app/core/services/safe_save.dart';
 import 'package:mv_app/core/widgets/online_only.dart';
 import 'package:mv_app/features/finance/screens/dashboard_screen.dart';
 import 'package:mv_app/features/auth/services/user_service.dart';
+import 'package:mv_app/features/admin/services/trash_maintenance.dart';
 
 class MainShell extends StatefulWidget {
   const MainShell({super.key});
@@ -19,6 +20,27 @@ class _MainShellState extends State<MainShell> {
   late final Stream<AdminTransferModel?> _pendingTransferStream = _userService.getPendingAdminTransferStream();
   bool _isPrompting = false;
   BuildContext? _dialogContext;
+  CurrentUserProvider? _currentUser;
+
+  @override
+  void initState() {
+    super.initState();
+    // The Admin's app runs the daily 30-day Trash purge in the background
+    // (D24, T09). Members and Viewers never do.
+    _currentUser = context.read<CurrentUserProvider>();
+    _currentUser!.addListener(_maybeRunTrashMaintenance);
+    _maybeRunTrashMaintenance();
+  }
+
+  void _maybeRunTrashMaintenance() {
+    if (_currentUser?.isAdmin == true) TrashMaintenance.runIfDue();
+  }
+
+  @override
+  void dispose() {
+    _currentUser?.removeListener(_maybeRunTrashMaintenance);
+    super.dispose();
+  }
 
   void _checkAndShowTransferPrompt(AdminTransferModel transfer, String currentUid) {
     if (_isPrompting) return;

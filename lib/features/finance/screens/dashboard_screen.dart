@@ -694,7 +694,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               final List<FestivalFundModel> allFunds = [];
                               
                               final yearlyFunds = await _yearFundsStream.stream.first;
-                              allFunds.addAll(yearlyFunds);
+                              final liveIds = {for (final f in festivals) f.id};
+                              allFunds.addAll(yearlyFunds.where((f) => liveIds.contains(f.festivalId)));
                               
                               for (final f in festivals) {
                                 final fBills = await _financeService.getFestivalBillsStream(f.id).first;
@@ -779,21 +780,33 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildGlobalBudgetCard() {
-    return StreamBuilder<List<FestivalFundModel>>(
-      stream: _yearFundsStream.stream,
-      builder: (context, fundsSnapshot) {
-        return StreamBuilder<List<FestivalBillModel>>(
-          stream: _yearBillsStream.stream,
-          builder: (context, billsSnapshot) {
-            if (fundsSnapshot.connectionState == ConnectionState.waiting ||
-                billsSnapshot.connectionState == ConnectionState.waiting) {
-               return const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator()));
-            }
+    return StreamBuilder<List<FestivalModel>>(
+      stream: _festivalsStream.stream,
+      builder: (context, festivalsSnapshot) {
+        return StreamBuilder<List<FestivalFundModel>>(
+          stream: _yearFundsStream.stream,
+          builder: (context, fundsSnapshot) {
+            return StreamBuilder<List<FestivalBillModel>>(
+              stream: _yearBillsStream.stream,
+              builder: (context, billsSnapshot) {
+                if (festivalsSnapshot.connectionState == ConnectionState.waiting ||
+                    fundsSnapshot.connectionState == ConnectionState.waiting ||
+                    billsSnapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator()));
+                }
 
-            return BudgetSummaryCard(
-              summary: computeBudget(billsSnapshot.data ?? [], fundsSnapshot.data ?? []),
-              title: 'Yearly Budget $_selectedYear',
-              tintOpacity: 0.4,
+                // Only items of this year's live festivals count (T09,
+                // CONVENTIONS §5): never those of a festival in Trash.
+                final liveIds = {for (final f in festivalsSnapshot.data ?? <FestivalModel>[]) f.id};
+                return BudgetSummaryCard(
+                  summary: computeBudget(
+                    (billsSnapshot.data ?? []).where((b) => liveIds.contains(b.festivalId)).toList(),
+                    (fundsSnapshot.data ?? []).where((f) => liveIds.contains(f.festivalId)).toList(),
+                  ),
+                  title: 'Yearly Budget $_selectedYear',
+                  tintOpacity: 0.4,
+                );
+              },
             );
           },
         );
@@ -1314,7 +1327,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete Festival?'),
-        content: Text('Are you sure you want to delete "${festival.name}" and all associated records?'),
+        content: Text(
+          'Move "${festival.name}" and all of its receipts and collections to Trash? '
+          'The Admin can restore it there for ${AppLimits.trashRetentionDays} days.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
@@ -1325,10 +1341,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
             filled: true,
             style: FilledButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () async {
+              final user = ctx.read<CurrentUserProvider>();
               final ok = await runSafeSave(
                 ctx,
-                () => _financeService.deleteFestival(festivalId: festival.id),
-                successMessage: 'Deleted "${festival.name}"',
+                () => _financeService.deleteFestival(
+                  festivalId: festival.id,
+                  deletedBy: user.uidOrEmpty,
+                  deletedByUsername: user.username,
+                ),
+                successMessage: 'Moved "${festival.name}" to Trash',
+                timeout: AppLimits.bulkJobTimeout,
               );
               if (ok && ctx.mounted) Navigator.pop(ctx);
             },

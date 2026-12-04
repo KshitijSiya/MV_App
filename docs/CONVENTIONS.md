@@ -53,7 +53,7 @@ Also:
   - `festivals/{f}/funds/{c}/logs`
   - `festivals/{f}/logs` for festival-level events
 
-## 5. Deleting, Trash and purging *(full shape from T09)*
+## 5. Deleting, Trash and purging *(from T09)*
 - **Soft delete only** from normal screens. Set:
   - `isDeleted: true`
   - `deletedAt`: server time
@@ -64,12 +64,13 @@ Also:
   - Restoring a festival restores only the items deleted *with* it.
 - **Permanent delete** removes the document **and every subcollection under it** (logs, bills, funds, notes, to-dos, memories). Firestore never does this automatically.
 - **Automatic purge:** items deleted over **30 days** ago are permanently deleted by the **Admin's app**, at most once a day. Today's date is recorded in `app_config/maintenance.lastPurgeAt`.
-- Batches hold at most **450 operations**. Split bigger jobs into chunks.
+- Batches and transactions hold at most **450 writes** (`AppLimits.maxWritesPerCommit`). Split bigger jobs with `commitInChunks` (`firestore_writer.dart`), putting the step that finishes the job (the festival doc) last and making the job safe to run again. Run them through `runSafeSave(..., timeout: AppLimits.bulkJobTimeout)`.
+- Permanent deletes and the purge use `FinanceService.purgeBill` / `purgeFund` / `purgeFestival` only; never write a second recursive delete.
 - Totals and lists must never count an item whose festival is deleted.
 
 ## 6. Time
 - Every stored time comes from the server: `createdAt`, `updatedAt`, `deletedAt`, `lockedAt`, `lastActivityAt`, log times. Use `FieldValue.serverTimestamp()`. *(from T04)*
-- Build writes with the helpers in `lib/core/services/firestore_writer.dart` (`commitWrites` / `runWriteTransaction`, `queueLog`, `queueFestivalActivity`). These run a **transaction**; never use a plain `set`/`update`/`add`/`delete` or a `WriteBatch` for an app save (they queue offline). Every change inside a festival also writes `lastActivityAt` in the same transaction.
+- Build writes with the helpers in `lib/core/services/firestore_writer.dart` (`commitWrites` / `runWriteTransaction`, `commitInChunks` for jobs over 450 writes, `queueLog`, `queueFestivalActivity`). These run a **transaction**; never use a plain `set`/`update`/`add`/`delete` or a `WriteBatch` for an app save (they queue offline). Every change inside a festival also writes `lastActivityAt` in the same transaction.
 - When reading, models must handle a pending server timestamp (null for a moment after writing). Use the estimated value, or fall back to now.
 - User-chosen dates (receipt date, collection date) are normal dates the person picks. These can't be in the future.
 

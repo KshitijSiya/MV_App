@@ -28,6 +28,11 @@ class FestivalBillModel {
   final String? deletedBy;
   final DateTime? deletedAt;
 
+  /// Why it is in Trash (T09, D22): 'individual' or 'festival'
+  /// (see DeleteReason). Null for old items until the Admin's app
+  /// backfills it.
+  final String? deleteReason;
+
   FestivalBillModel({
     required this.id,
     required this.festivalId,
@@ -48,6 +53,7 @@ class FestivalBillModel {
     this.isReimbursement = false,
     this.deletedBy,
     this.deletedAt,
+    this.deleteReason,
   });
 
   /// Fields for a new receipt. Times come from the server (CONVENTIONS §6).
@@ -119,6 +125,7 @@ class FestivalBillModel {
       isReimbursement: data['isReimbursement'] ?? false,
       deletedBy: data['deletedBy'],
       deletedAt: readTimeOrNull(data['deletedAt']),
+      deleteReason: data['deleteReason'] as String?,
     );
   }
 }

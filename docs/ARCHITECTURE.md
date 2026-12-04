@@ -26,10 +26,13 @@ festivals/{festivalId}
                                         # "same festival in other years" on the server. Old festivals: tools/backfill/name_lower.js
   deletedAt, deletedBy                  # while in Trash (server time, username; T09). Cleared on restore
   lastActivityAt                        # server time; set at creation and in the same transaction as every add/edit/delete/restore
-                                        # of receipts, collections, notes, to-dos and memories (not vendors or member contacts)
-  isLocked, lockedAt, lockedBy, unlockedAt   # [T10]
+                                        # of receipts, collections, notes, to-dos and memories (not vendors or member contacts).
+                                        # Old festivals: tools/backfill/last_activity.js; until then the app uses createdAt
+  isLocked, lockedAt, lockedBy          # manual lock by the Admin (T10): bool, server time, username. Missing = false
+  unlockedAt                            # server time of the last unlock (T10); restarts the 30-day inactivity clock
 
-  festivals/{id}/logs/{logId}           # [T10] lock/unlock events (action, changedBy, changedByUsername, reason, timestamp)
+  festivals/{id}/logs/{logId}           # festival events (T10): action 'locked' | 'unlocked', changedBy, changedByUsername,
+                                        # reason (unlock only, ≤ 100 chars), timestamp
 
   festivals/{id}/bills/{billId}         # receipts
     id, festivalId, title, totalAmount (int ₹), receiptDate, description, createdBy,
@@ -81,7 +84,8 @@ Old v2 collections (`bill_categories`, top-level `funds`, `bill_logs`, `shopping
 ### Times and atomic writes (from T04)
 - Every stored time (`createdAt`, `updatedAt`, `deletedAt`, log `timestamp`, `lastActivityAt`, sign-up times, the admin-transfer `timestamp`) is `FieldValue.serverTimestamp()`. Models read times with `readTime` (`core/utils/firestore_time.dart`): a pending server time shows as "now" until the server value arrives.
   - User-chosen dates (`receiptDate`, `dateReceived`) stay normal dates. `dateReceived` is picked in the collection/refund dialog (default today, no future; T06, D9).
-- Every money change is **one transaction**: the change, its log entry and `festivals/{id}.lastActivityAt` (`FinanceService.queue*` methods + `core/services/firestore_writer.dart`). The `queue*` methods take a `FirestoreWriter`; `commitWrites` runs them in a transaction (T05).
+- Every money change is **one transaction**: the festival lock check, the change, its log entry and `festivals/{id}.lastActivityAt` (`FinanceService.queue*` methods + `runFestivalWrite`). The `queue*` methods take a `FirestoreWriter` and add only the change and its log; `runFestivalWrite` (`features/finance/utils/festival_lock.dart`, T10) reads the festival, refuses if it is locked, runs them, and sets `lastActivityAt`.
+- **Every write inside a festival** (receipts, collections, notes, to-dos, memories) goes through `runFestivalWrite`, so a screen opened before someone locked the festival still can't write ("This festival is locked.", T10).
 - **Every app write is a transaction** (from T05): `commitWrites(firestore, (w) {...})` for write-only saves, `runWriteTransaction(firestore, (tx, w) async {...})` when the save reads first (`tx.get` before any write). Queries can't run inside a transaction, so a save that needs a query (pin, delete festival) reads it from the server first. Exceptions: sign-up (Auth, then one transaction claiming the username, T08) and the theme preference (`ThemeProvider`, harmless and idempotent if it syncs later).
 - Receipt edits write only the changed fields (`toUpdateMap`); `createdAt`/`createdBy` are never rewritten.
 
@@ -140,11 +144,14 @@ Dialog with amount, refund switch, received from / refunded to, handled by, **da
   3. Set `lastPurgeAt` = server time. Any failure is logged quietly and retried next time.
 - **Totals:** the dashboard yearly totals and the yearly export count only bills/funds whose festival is in the year's live festival list.
 
-### Lock (v3.9 target, T10)
-- **Effective lock** = `isLocked` OR `max(lastActivityAt, unlockedAt)` older than 30 days.
-- **Lock (Admin):** summary dialog, warns about unsettled money, sets `isLocked` + festival log.
-- **Unlock (Admin):** type the festival's name + a reason → `isLocked:false`, `unlockedAt` + festival log.
-- While locked, every write inside the festival is blocked, both in the UI and (T12) in the rules.
+### Lock (T10, D25-D29)
+- **Effective lock** (`isFestivalLocked` in `features/finance/utils/festival_lock.dart`; screens call `FestivalModel.isEffectivelyLocked()`, transactions `isFestivalDataLocked`) = `isLocked` OR `now − max(lastActivityAt ?? createdAt, unlockedAt)` > `AppLimits.autoLockInactivityDays` (30). Auto-lock is computed, never written.
+- **Lock (Admin, festival settings menu):** dialog with the budget card; if `computeBudget(...).unsettled` > 0 (cash balance ≠ 0 or To Be Paid > 0) it warns "₹X still unsettled. Lock anyway?". One transaction: `isLocked:true`, `lockedAt`, `lockedBy` + festival log 'locked'. `lastActivityAt` is not touched.
+- **Unlock (Admin, banner button or settings menu):** type the festival's exact name + a reason (required, ≤ 100) → one transaction: `isLocked:false`, `unlockedAt` + festival log 'unlocked' with the reason. Works for manual and auto locks; restarts the 30-day clock.
+- **Festival Log (Admin, settings menu):** `EntryLogScreen.festival` over `festivals/{id}/logs`.
+- **While locked** (everyone, the Admin included): the festival screen shows the banner "Locked — this festival's records are final." (Admin: Unlock, and "₹X unsettled" if any). Add Receipt / Add Fund, receipt edit/delete/settle, collection delete and every to-do/note/memory write are hidden. Viewing, View log, export, rename and pin still work; vendors are global and stay editable. Festival delete is hidden and refused by `deleteFestival`; restoring a receipt or collection from Trash into it is refused too.
+- **Dashboard card:** lock icon for everyone; for the Admin only, "₹X unsettled" under the name of a locked festival, from the year's already-loaded receipts and collections (no extra reads).
+- The festival screen listens to its festival doc, so a lock made on another device shows at once. Rules enforce it from T12.
 
 ### To-dos and memories (from T07)
 - **To-dos (D30):** every change is a transaction that reads the group and writes only what changed: a tick sets `items.<id>.isDone` + `completedByName`; adding sets `items.<newId>` with `order` = max + 1; removing deletes `items.<id>`; renaming sets `title`. A whole-group tick sets every item. So two people changing different items never overwrite each other. No undo, no confirmation. The username comes from `CurrentUserProvider` (no reads per tick).

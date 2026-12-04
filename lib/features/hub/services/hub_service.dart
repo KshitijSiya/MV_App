@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:mv_app/core/constants/app_limits.dart';
 import 'package:mv_app/core/services/firestore_writer.dart';
 import 'package:mv_app/core/services/safe_save.dart';
+import 'package:mv_app/features/finance/utils/festival_lock.dart';
 import 'package:mv_app/features/hub/models/vendor_model.dart';
 import 'package:mv_app/features/hub/models/member_contact_model.dart';
 import 'package:mv_app/features/hub/models/note_model.dart';
@@ -14,13 +15,11 @@ class HubService {
   CollectionReference<Map<String, dynamic>> _festivalSub(String festivalId, String sub) =>
       _firestore.collection('festivals').doc(festivalId).collection(sub);
 
-  /// Writes [build] plus festivals/{id}.lastActivityAt in one transaction (D26).
+  /// Writes [build] in one transaction that first checks the festival isn't
+  /// locked (T10) and also sets festivals/{id}.lastActivityAt (D26).
   /// Vendors and member contacts are global, so they don't use this.
   Future<void> _festivalWrite(String festivalId, void Function(FirestoreWriter w) build) =>
-      commitWrites(_firestore, (w) {
-        build(w);
-        queueFestivalActivity(w, _firestore, festivalId);
-      });
+      runFestivalWrite<void>(_firestore, festivalId, (tx, w) async => build(w));
 
   // ===== MEMBER & COMMITTEE DIRECTORY =====
   Stream<List<MemberContactModel>> getMemberContactsStream() {
@@ -126,7 +125,8 @@ class HubService {
 
   /// Runs one to-do change in a transaction, touching only the items it
   /// changes, so two people editing different items never overwrite each
-  /// other (T07, D30). Adds festivals/{id}.lastActivityAt (D26).
+  /// other (T07, D30). Checks the festival lock (T10) and adds
+  /// festivals/{id}.lastActivityAt (D26), via [runFestivalWrite].
   ///
   /// [changes] gets the group's CURRENT items (id → fields, read on the
   /// server) and returns field paths relative to `items`, for example
@@ -141,7 +141,7 @@ class HubService {
     Map<String, Object?> Function(Map<String, Map<String, dynamic>> items) changes,
   ) {
     final ref = _festivalSub(festivalId, 'todos').doc(groupId);
-    return runWriteTransaction<void>(_firestore, (tx, w) async {
+    return runFestivalWrite<void>(_firestore, festivalId, (tx, w) async {
       final snap = await tx.get(ref);
       if (!snap.exists) {
         throw const SafeSaveException('This checklist was deleted.');
@@ -171,7 +171,6 @@ class HubService {
         }
         w.update(ref, {'items': items});
       }
-      queueFestivalActivity(w, _firestore, festivalId);
     });
   }
 
@@ -304,7 +303,7 @@ class HubService {
     final all = await col.get(const GetOptions(source: Source.server));
     final otherDocs = all.docs.where((d) => !slotIds.contains(d.id)).length;
 
-    await runWriteTransaction<void>(_firestore, (tx, w) async {
+    await runFestivalWrite<void>(_firestore, festivalId, (tx, w) async {
       final freeSlots = <String>[];
       for (final id in slotIds) {
         final snap = await tx.get(col.doc(id));
@@ -315,7 +314,6 @@ class HubService {
       if (usable <= 0) throw const SafeSaveException(memoryLimitMessage);
 
       w.set(col.doc(freeSlots.first), memory.toMap());
-      queueFestivalActivity(w, _firestore, festivalId);
     });
   }
 

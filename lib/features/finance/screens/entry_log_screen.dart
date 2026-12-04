@@ -26,6 +26,10 @@ class EntryLogScreen extends StatefulWidget {
   factory EntryLogScreen.collection({Key? key, required String festivalId, required String fundId, required String title}) =>
       EntryLogScreen(key: key, parentPath: 'festivals/$festivalId/funds/$fundId', title: title);
 
+  /// Log of a festival: lock and unlock events with reasons (T10).
+  factory EntryLogScreen.festival({Key? key, required String festivalId, required String title}) =>
+      EntryLogScreen(key: key, parentPath: 'festivals/$festivalId', title: title);
+
   @override
   State<EntryLogScreen> createState() => _EntryLogScreenState();
 }

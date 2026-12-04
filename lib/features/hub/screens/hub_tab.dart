@@ -24,7 +24,11 @@ import 'package:mv_app/features/finance/screens/bill_details_screen.dart';
 class HubTab extends StatefulWidget {
   final FestivalModel festival;
 
-  const HubTab({super.key, required this.festival});
+  /// True while the festival is effectively locked (T10, D27): every write to
+  /// its to-dos, notes and memories is hidden. Vendors are global, so they stay.
+  final bool isLocked;
+
+  const HubTab({super.key, required this.festival, this.isLocked = false});
 
   @override
   State<HubTab> createState() => _HubTabState();
@@ -51,6 +55,8 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
     Icons.phone,
     Icons.photo_library_outlined,
   ];
+
+  bool get _locked => widget.isLocked;
 
   @override
   void initState() {
@@ -212,14 +218,14 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
     return Builder(
       builder: (context) {
         final user = context.watch<CurrentUserProvider>();
-        final canManage = PermissionService.canManageHubItem(
+        final canManage = !_locked && PermissionService.canManageHubItem(
           createdBy: group.createdBy,
           createdAt: group.createdAt,
           currentUserUid: user.uidOrEmpty,
           currentUserRole: user.role,
         );
         // Ticking writes too, so it needs internet (T05).
-        final canCheck = user.canWrite && !isOfflineOf(context);
+        final canCheck = !_locked && user.canWrite && !isOfflineOf(context);
 
         return Card(
           margin: const EdgeInsets.only(bottom: 8),
@@ -554,7 +560,7 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
                             trailing: Builder(
                               builder: (context) {
                                 final user = context.watch<CurrentUserProvider>();
-                                final canManage = PermissionService.canManageHubItem(
+                                final canManage = !_locked && PermissionService.canManageHubItem(
                                   createdBy: note.createdBy,
                                   createdAt: note.createdAt,
                                   currentUserUid: user.uidOrEmpty,
@@ -801,7 +807,7 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
             },
           ),
         ),
-        _buildAddButton('Add Vendor', () => showAddVendorDialog(context)),
+        _buildAddButton('Add Vendor', () => showAddVendorDialog(context), festivalItem: false),
       ],
     );
   }
@@ -826,7 +832,7 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
                   Builder(
                     builder: (context) {
                       final user = context.watch<CurrentUserProvider>();
-                      if (!user.canWrite || memories.length >= AppLimits.maxMemories) {
+                      if (_locked || !user.canWrite || memories.length >= AppLimits.maxMemories) {
                         return const SizedBox.shrink();
                       }
                       return _isUploadingMemory 
@@ -878,7 +884,7 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
                                       child: Builder(
                                         builder: (context) {
                                           final user = context.watch<CurrentUserProvider>();
-                                          final canDelete = PermissionService.canManageHubItem(
+                                          final canDelete = !_locked && PermissionService.canManageHubItem(
                                             createdBy: memory.createdBy,
                                             createdAt: memory.createdAt,
                                             currentUserUid: user.uidOrEmpty,
@@ -1055,11 +1061,14 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
     );
   }
 
-  Widget _buildAddButton(String label, VoidCallback onPressed) {
+  /// [festivalItem] is false only for global vendors, which a festival lock
+  /// doesn't freeze (T10).
+  Widget _buildAddButton(String label, VoidCallback onPressed, {bool festivalItem = true}) {
     return Builder(
       builder: (context) {
         // Hidden until the role has loaded, and for Viewers (CONVENTIONS §7).
         if (!context.watch<CurrentUserProvider>().canWrite) return const SizedBox.shrink();
+        if (festivalItem && _locked) return const SizedBox.shrink();
 
         return Padding(
           padding: const EdgeInsets.all(12.0),

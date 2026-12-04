@@ -23,6 +23,11 @@ class FestivalFundModel {
   final String? deletedBy;
   final DateTime? deletedAt;
 
+  /// Why it is in Trash (T09, D22): 'individual' or 'festival'
+  /// (see DeleteReason). Null for old items until the Admin's app
+  /// backfills it.
+  final String? deleteReason;
+
   FestivalFundModel({
     required this.id,
     required this.festivalId,
@@ -38,6 +43,7 @@ class FestivalFundModel {
     required this.handledBy,
     this.deletedBy,
     this.deletedAt,
+    this.deleteReason,
   });
 
   /// Fields for a new collection. Times come from the server (CONVENTIONS §6).
@@ -82,6 +88,7 @@ class FestivalFundModel {
       handledBy: data['handledBy'] ?? 'Unknown',
       deletedBy: data['deletedBy'],
       deletedAt: readTimeOrNull(data['deletedAt']),
+      deleteReason: data['deleteReason'] as String?,
     );
   }
 }

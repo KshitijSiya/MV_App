@@ -87,3 +87,44 @@ void queueFestivalActivity(FirestoreWriter w, FirebaseFirestore firestore, Strin
     'lastActivityAt': FieldValue.serverTimestamp(),
   });
 }
+
+/// One step of a job split over several transactions ([commitInChunks]):
+/// [queue] adds exactly [writes] writes. A step is never split, so the writes
+/// that belong together (an item and its log) land in the same transaction.
+class WriteStep {
+  const WriteStep(this.writes, this.queue);
+  final int writes;
+  final void Function(FirestoreWriter w) queue;
+}
+
+/// Commits [steps] in order, as few transactions of at most
+/// [AppLimits.maxWritesPerCommit] writes as possible (CONVENTIONS §5).
+///
+/// Not all-or-nothing: if one transaction fails, the earlier ones stay
+/// written and the error is thrown. Jobs built on this must be safe to run
+/// again (skip what is already done) and put the step that "finishes" the
+/// job (for example the festival doc itself) last.
+Future<void> commitInChunks(
+  FirebaseFirestore firestore,
+  List<WriteStep> steps, {
+  void Function(int done, int total)? onProgress,
+}) async {
+  final total = steps.length;
+  onProgress?.call(0, total);
+  var i = 0;
+  while (i < total) {
+    final chunk = <WriteStep>[];
+    var writes = 0;
+    while (i < total && (chunk.isEmpty || writes + steps[i].writes <= AppLimits.maxWritesPerCommit)) {
+      chunk.add(steps[i]);
+      writes += steps[i].writes;
+      i++;
+    }
+    await commitWrites(firestore, (w) {
+      for (final step in chunk) {
+        step.queue(w);
+      }
+    });
+    onProgress?.call(i, total);
+  }
+}

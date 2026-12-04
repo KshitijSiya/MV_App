@@ -2,6 +2,17 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:mv_app/core/utils/firestore_time.dart';
 
+/// Values of `deleteReason` on receipts and collections (T09, D22).
+class DeleteReason {
+  DeleteReason._();
+
+  /// Deleted on its own: listed in Trash; stays deleted when its festival is restored.
+  static const individual = 'individual';
+
+  /// Deleted along with its festival: not listed on its own; comes back with the festival.
+  static const festival = 'festival';
+}
+
 class FestivalModel {
   final String id;
   final String name;
@@ -21,6 +32,10 @@ class FestivalModel {
   /// Last add/edit/delete/restore inside the festival (D26); null for old festivals.
   final DateTime? lastActivityAt;
 
+  /// Set while the festival is in Trash (T09). [deletedBy] is a username.
+  final DateTime? deletedAt;
+  final String? deletedBy;
+
   FestivalModel({
     required this.id,
     required this.name,
@@ -34,6 +49,8 @@ class FestivalModel {
     this.iconName = 'event',
     this.isPinned = false,
     this.lastActivityAt,
+    this.deletedAt,
+    this.deletedBy,
   });
 
   /// Fields for a new festival. Times come from the server (CONVENTIONS §6).
@@ -72,6 +89,8 @@ class FestivalModel {
       iconName: data['iconName'] ?? 'event',
       isPinned: data['isPinned'] ?? false,
       lastActivityAt: readTimeOrNull(data['lastActivityAt']),
+      deletedAt: readTimeOrNull(data['deletedAt']),
+      deletedBy: data['deletedBy'] as String?,
     );
   }
 

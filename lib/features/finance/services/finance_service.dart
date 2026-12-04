@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:mv_app/core/services/safe_save.dart';
 import 'package:mv_app/core/services/firestore_writer.dart';
 import 'package:mv_app/features/finance/models/log_entry_model.dart';
 import 'package:mv_app/features/finance/models/festival_model.dart';
@@ -7,6 +8,15 @@ import 'package:mv_app/features/finance/models/festival_bill_model.dart';
 
 class FinanceService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+
+  static const GetOptions _server = GetOptions(source: Source.server);
+
+  /// Every subcollection a festival can have (CONVENTIONS §5). A permanent
+  /// delete empties all of them. `logs` is for festival events (T10).
+  static const List<String> _festivalSubcollections = ['bills', 'funds', 'notes', 'todos', 'memories', 'logs'];
+
+  DocumentReference<Map<String, dynamic>> _festivalRef(String festivalId) =>
+      _firestore.collection('festivals').doc(festivalId);
 
   // --- Festival Methods ---
   Stream<List<FestivalModel>> getFestivalsStream(int year) {
@@ -117,26 +127,94 @@ class FinanceService {
     });
   }
 
+  /// Moves a festival to Trash (T09, D21-D22). Every receipt and collection
+  /// in it that isn't already deleted is marked `deleteReason: 'festival'`
+  /// (with a 'deleted' log), so restoring the festival brings back exactly
+  /// those. Notes, to-dos and memories are left as they are: they're hidden
+  /// because the festival is.
+  ///
+  /// Split into transactions of at most 450 writes, festival doc last. Safe
+  /// to run again after a failure: already-deleted items are skipped.
   Future<void> deleteFestival({
     required String festivalId,
+    required String deletedBy,
+    required String deletedByUsername,
   }) async {
-    final festRef = _firestore.collection('festivals').doc(festivalId);
-    // Server reads first (queries can't run inside a transaction), then one
-    // transaction for all the writes (T05).
-    const server = GetOptions(source: Source.server);
-    final billsSnapshot = await festRef.collection('bills').where('isDeleted', isEqualTo: false).get(server);
-    final fundsSnapshot = await festRef.collection('funds').where('isDeleted', isEqualTo: false).get(server);
+    final festRef = _festivalRef(festivalId);
+    final bills = await festRef.collection('bills').where('isDeleted', isEqualTo: false).get(_server);
+    final funds = await festRef.collection('funds').where('isDeleted', isEqualTo: false).get(_server);
 
-    await commitWrites(_firestore, (w) {
-      w.update(festRef, {'isDeleted': true});
-      for (var doc in billsSnapshot.docs) {
-        w.update(doc.reference, {'isDeleted': true});
-      }
-      for (var doc in fundsSnapshot.docs) {
-        w.update(doc.reference, {'isDeleted': true});
-      }
-    });
+    await commitInChunks(_firestore, [
+      for (final doc in [...bills.docs, ...funds.docs])
+        WriteStep(2, (w) {
+          w.update(doc.reference, _deletedFields(deletedByUsername, DeleteReason.festival));
+          queueLog(w, doc.reference, action: 'deleted', changedBy: deletedBy, changedByUsername: deletedByUsername);
+        }),
+      WriteStep(1, (w) => w.update(festRef, {
+            'isDeleted': true,
+            'deletedAt': FieldValue.serverTimestamp(),
+            'deletedBy': deletedByUsername,
+          })),
+    ]);
   }
+
+  /// Brings a festival back from Trash with the receipts and collections that
+  /// were deleted WITH it (each gets a 'restored' log). Items deleted on
+  /// their own stay in Trash (D22). Chunked, festival doc last, safe to re-run.
+  Future<void> restoreFestival({
+    required String festivalId,
+    required String restoredBy,
+    required String restoredByUsername,
+  }) async {
+    final festRef = _festivalRef(festivalId);
+    final fest = await festRef.get(_server);
+    if (!fest.exists) throw const SafeSaveException('This festival no longer exists.');
+
+    final bills = await _deletedWithFestival(festRef.collection('bills'));
+    final funds = await _deletedWithFestival(festRef.collection('funds'));
+
+    await commitInChunks(_firestore, [
+      for (final doc in [...bills, ...funds])
+        WriteStep(2, (w) {
+          w.update(doc.reference, _restoredFields(restoredBy));
+          queueLog(w, doc.reference, action: 'restored', changedBy: restoredBy, changedByUsername: restoredByUsername);
+        }),
+      WriteStep(1, (w) => w.update(festRef, {
+            'isDeleted': false,
+            'deletedAt': null,
+            'deletedBy': null,
+            'lastActivityAt': FieldValue.serverTimestamp(),
+          })),
+    ]);
+  }
+
+  Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>> _deletedWithFestival(
+      CollectionReference<Map<String, dynamic>> col) async {
+    final snap = await col
+        .where('isDeleted', isEqualTo: true)
+        .where('deleteReason', isEqualTo: DeleteReason.festival)
+        .get(_server);
+    return snap.docs;
+  }
+
+  /// Fields set on every soft delete (CONVENTIONS §5).
+  Map<String, dynamic> _deletedFields(String deletedByUsername, String reason) => {
+        'isDeleted': true,
+        'deletedAt': FieldValue.serverTimestamp(),
+        'deletedBy': deletedByUsername,
+        'deleteReason': reason,
+      };
+
+  /// Fields set when a receipt or collection comes back from Trash.
+  Map<String, dynamic> _restoredFields(String restoredBy) => {
+        'isDeleted': false,
+        'deletedAt': null,
+        'deletedBy': null,
+        'deleteReason': null,
+        'updatedAt': FieldValue.serverTimestamp(),
+        'lastEditedBy': restoredBy,
+      };
+
   // --- End of Festival Methods ---
 
   /// This year's receipts across all festivals, filtered on the server
@@ -288,11 +366,7 @@ class FinanceService {
     required String deletedByUsername,
   }) {
     final docRef = _billRef(festivalId, billId);
-    w.update(docRef, {
-      'isDeleted': true,
-      'deletedBy': deletedByUsername,
-      'deletedAt': FieldValue.serverTimestamp(),
-    });
+    w.update(docRef, _deletedFields(deletedByUsername, DeleteReason.individual));
     queueLog(w, docRef, action: 'deleted', changedBy: deletedBy, changedByUsername: deletedByUsername);
     queueFestivalActivity(w, _firestore, festivalId);
   }
@@ -350,63 +424,122 @@ class FinanceService {
     });
   }
 
-  /// Restore a soft-deleted festival bill
-  void queueRestoreFestivalBill(
-    FirestoreWriter w, {
-    required String festivalId,
-    required String billId,
-    required String restoredBy,
-    required String restoredByUsername,
-  }) {
-    final docRef = _billRef(festivalId, billId);
-    w.update(docRef, {
-      'isDeleted': false,
-      'deletedBy': null,
-      'deletedAt': null,
-      'updatedAt': FieldValue.serverTimestamp(),
-      'lastEditedBy': restoredBy,
-    });
-    queueLog(w, docRef, action: 'restored', changedBy: restoredBy, changedByUsername: restoredByUsername);
-    queueFestivalActivity(w, _firestore, festivalId);
-  }
-
+  /// Brings one receipt back from Trash, with a 'restored' log. Refused while
+  /// its festival is deleted (D22): checked here, not only in the UI.
   Future<void> restoreFestivalBill({
     required String festivalId,
     required String billId,
     required String restoredBy,
     required String restoredByUsername,
   }) =>
-      commitWrites(_firestore, (w) => queueRestoreFestivalBill(w,
-          festivalId: festivalId, billId: billId, restoredBy: restoredBy, restoredByUsername: restoredByUsername));
+      _restoreItem(festivalId, _billRef(festivalId, billId), restoredBy, restoredByUsername);
 
-  /// Permanently delete a festival bill from Firestore
-  Future<void> permanentlyDeleteFestivalBill({
-    required String festivalId,
-    required String billId,
-  }) async {
-    final docRef = _firestore
-        .collection('festivals')
-        .doc(festivalId)
-        .collection('bills')
-        .doc(billId);
+  Future<void> _restoreItem(
+    String festivalId,
+    DocumentReference<Map<String, dynamic>> itemRef,
+    String restoredBy,
+    String restoredByUsername,
+  ) =>
+      runWriteTransaction<void>(_firestore, (tx, w) async {
+        final fest = await tx.get(_festivalRef(festivalId));
+        if (!fest.exists) {
+          throw const SafeSaveException('Its festival no longer exists.');
+        }
+        if (fest.data()?['isDeleted'] == true) {
+          throw SafeSaveException('Restore ${fest.data()?['name'] ?? 'the festival'} first.');
+        }
+        final item = await tx.get(itemRef);
+        if (!item.exists) {
+          throw const SafeSaveException('This item no longer exists.');
+        }
+        w.update(itemRef, _restoredFields(restoredBy));
+        queueLog(w, itemRef, action: 'restored', changedBy: restoredBy, changedByUsername: restoredByUsername);
+        queueFestivalActivity(w, _firestore, festivalId);
+      });
 
-    await commitWrites(_firestore, (w) => w.delete(docRef));
+  // ---------------------------------------------------------------------------
+  // Permanent delete (Trash "Delete forever" and the 30-day purge, D23-D24).
+  // Firestore never deletes subcollections by itself, so these delete every
+  // document underneath first, then the parent. Cloudinary photos are kept
+  // (D15). Children are deleted before parents, so a failed run can be
+  // repeated and finds whatever is left.
+  // ---------------------------------------------------------------------------
+
+  Future<List<DocumentReference<Map<String, dynamic>>>> _logRefs(DocumentReference<Map<String, dynamic>> parent) async {
+    final snap = await parent.collection('logs').get(_server);
+    return snap.docs.map((d) => d.reference).toList();
   }
 
-  /// Stream of all soft-deleted bills across all festivals (index-free)
-  Stream<List<FestivalBillModel>> getAllDeletedFestivalBillsStream() {
-    return _firestore.collection('festivals').snapshots().asyncMap((festivalSnapshot) async {
-      final List<FestivalBillModel> allDeletedBills = [];
-      for (var festDoc in festivalSnapshot.docs) {
-        final billsSnap = await festDoc.reference
-            .collection('bills')
-            .where('isDeleted', isEqualTo: true)
-            .get();
-        for (var billDoc in billsSnap.docs) {
-          allDeletedBills.add(FestivalBillModel.fromFirestore(billDoc));
-        }
+  Future<void> _deleteAll(
+    List<DocumentReference<Map<String, dynamic>>> refs, {
+    void Function(int done, int total)? onProgress,
+  }) =>
+      commitInChunks(_firestore, [for (final ref in refs) WriteStep(1, (w) => w.delete(ref))], onProgress: onProgress);
+
+  /// Deletes a receipt and its logs for good.
+  Future<void> purgeBill({required String festivalId, required String billId}) async {
+    final ref = _billRef(festivalId, billId);
+    await _deleteAll([...await _logRefs(ref), ref]);
+  }
+
+  /// Deletes a collection and its logs for good.
+  Future<void> purgeFund({required String festivalId, required String fundId}) async {
+    final ref = _fundRef(festivalId, fundId);
+    await _deleteAll([...await _logRefs(ref), ref]);
+  }
+
+  /// Deletes a festival and EVERYTHING under it for good (D23): every receipt
+  /// and collection (individually deleted ones too) with their logs, notes,
+  /// to-dos, memories and festival logs, then the festival doc.
+  /// [onProgress] gets (documents deleted, total).
+  Future<void> purgeFestival(String festivalId, {void Function(int done, int total)? onProgress}) async {
+    final festRef = _festivalRef(festivalId);
+    final logs = <DocumentReference<Map<String, dynamic>>>[];
+    final children = <DocumentReference<Map<String, dynamic>>>[];
+    for (final sub in _festivalSubcollections) {
+      final snap = await festRef.collection(sub).get(_server);
+      for (final doc in snap.docs) {
+        if (sub == 'bills' || sub == 'funds') logs.addAll(await _logRefs(doc.reference));
+        children.add(doc.reference);
       }
-      return allDeletedBills;
+    }
+    await _deleteAll([...logs, ...children, festRef], onProgress: onProgress);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Trash lists (Admin only; T09). Each is one server-filtered query.
+  // ---------------------------------------------------------------------------
+
+  /// Festivals in Trash, most recently deleted first.
+  Stream<List<FestivalModel>> getDeletedFestivalsStream() {
+    return _firestore.collection('festivals').where('isDeleted', isEqualTo: true).snapshots().map((snap) {
+      final list = snap.docs.map((d) => FestivalModel.fromFirestore(d)).toList();
+      list.sort((a, b) => (b.deletedAt ?? b.createdAt).compareTo(a.deletedAt ?? a.createdAt));
+      return list;
+    });
+  }
+
+  /// Every deleted receipt (individually or with its festival), newest first.
+  Stream<List<FestivalBillModel>> getDeletedBillsStream() {
+    return _firestore.collectionGroup('bills').where('isDeleted', isEqualTo: true).snapshots().map((snap) {
+      final list = snap.docs
+          .where((d) => d.reference.path.startsWith('festivals/'))
+          .map((d) => FestivalBillModel.fromFirestore(d))
+          .toList();
+      list.sort((a, b) => (b.deletedAt ?? b.updatedAt).compareTo(a.deletedAt ?? a.updatedAt));
+      return list;
+    });
+  }
+
+  /// Every deleted collection (individually or with its festival), newest first.
+  Stream<List<FestivalFundModel>> getDeletedFundsStream() {
+    return _firestore.collectionGroup('funds').where('isDeleted', isEqualTo: true).snapshots().map((snap) {
+      final list = snap.docs
+          .where((d) => d.reference.path.startsWith('festivals/'))
+          .map((d) => FestivalFundModel.fromFirestore(d))
+          .toList();
+      list.sort((a, b) => (b.deletedAt ?? b.updatedAt).compareTo(a.deletedAt ?? a.updatedAt));
+      return list;
     });
   }
 
@@ -460,11 +593,7 @@ class FinanceService {
     required String deletedByUsername,
   }) {
     final docRef = _fundRef(festivalId, fundId);
-    w.update(docRef, {
-      'isDeleted': true,
-      'deletedBy': deletedByUsername,
-      'deletedAt': FieldValue.serverTimestamp(),
-    });
+    w.update(docRef, _deletedFields(deletedByUsername, DeleteReason.individual));
     queueLog(w, docRef, action: 'deleted', changedBy: deletedBy, changedByUsername: deletedByUsername);
     queueFestivalActivity(w, _firestore, festivalId);
   }
@@ -478,32 +607,12 @@ class FinanceService {
       commitWrites(_firestore, (w) => queueDeleteFestivalFund(w,
           festivalId: festivalId, fundId: fundId, deletedBy: deletedBy, deletedByUsername: deletedByUsername));
 
-  /// Restore a soft-deleted collection (used by Trash in T09).
-  void queueRestoreFestivalFund(
-    FirestoreWriter w, {
-    required String festivalId,
-    required String fundId,
-    required String restoredBy,
-    required String restoredByUsername,
-  }) {
-    final docRef = _fundRef(festivalId, fundId);
-    w.update(docRef, {
-      'isDeleted': false,
-      'deletedBy': null,
-      'deletedAt': null,
-      'updatedAt': FieldValue.serverTimestamp(),
-      'lastEditedBy': restoredBy,
-    });
-    queueLog(w, docRef, action: 'restored', changedBy: restoredBy, changedByUsername: restoredByUsername);
-    queueFestivalActivity(w, _firestore, festivalId);
-  }
-
+  /// Brings one collection back from Trash (D8, D22); same rules as receipts.
   Future<void> restoreFestivalFund({
     required String festivalId,
     required String fundId,
     required String restoredBy,
     required String restoredByUsername,
   }) =>
-      commitWrites(_firestore, (w) => queueRestoreFestivalFund(w,
-          festivalId: festivalId, fundId: fundId, restoredBy: restoredBy, restoredByUsername: restoredByUsername));
+      _restoreItem(festivalId, _fundRef(festivalId, fundId), restoredBy, restoredByUsername);
 }

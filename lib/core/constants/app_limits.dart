@@ -45,6 +45,8 @@ class AppLimits {
   static const int maxAmountDigits = 7;
 
   // ---------- Trash and locking (T09, T10) ----------
+  /// Deleted festivals, receipts and collections stay in Trash this long,
+  /// then the Admin's app purges them (D24).
   static const int trashRetentionDays = 30;
   static const int autoLockInactivityDays = 30;
 
@@ -55,6 +57,15 @@ class AppLimits {
   /// Photo uploads to Cloudinary run as their own step, before the save,
   /// with a longer limit (a 2 MB photo on a weak signal can take a while).
   static const Duration uploadTimeout = Duration(minutes: 2);
+
+  /// Big jobs split into several transactions (deleting, restoring or purging
+  /// a whole festival, T09). Each transaction still has [saveTimeout].
+  static const Duration bulkJobTimeout = Duration(minutes: 5);
+
+  // ---------- Firestore ----------
+  /// Most writes in one transaction or batch (Firestore allows 500;
+  /// CONVENTIONS §5). Bigger jobs are split into chunks.
+  static const int maxWritesPerCommit = 450;
 
   // ---------- Dates ----------
   /// First year in the year picker and the earliest pickable date.

@@ -16,7 +16,7 @@ app_config/settings                     # publicly readable
   latest_version, min_required_version, update_message, update_url
 app_config/admin_transfer               # exists only while an ownership offer is pending
   fromUid, fromUsername, toUid, toUsername, timestamp
-app_config/maintenance                  # [T09] lastPurgeAt (once-a-day auto purge)
+app_config/maintenance                  # lastPurgeAt (server time of the Admin app's last daily Trash purge, T09)
 
 festivals/{festivalId}
   id, name, year, type ('simple'|'advanced'), iconName, isPinned, isDeleted,
@@ -24,7 +24,7 @@ festivals/{festivalId}
   startDate, endDate                    # old festivals only: no longer written (T06, D17); read as optional, used nowhere
   nameLower                             # name trimmed + lower-cased; written on create, clone and rename (T08). Used to find
                                         # "same festival in other years" on the server. Old festivals: tools/backfill/name_lower.js
-  deletedAt, deletedBy                  # [T09]
+  deletedAt, deletedBy                  # while in Trash (server time, username; T09). Cleared on restore
   lastActivityAt                        # server time; set at creation and in the same transaction as every add/edit/delete/restore
                                         # of receipts, collections, notes, to-dos and memories (not vendors or member contacts)
   isLocked, lockedAt, lockedBy, unlockedAt   # [T10]
@@ -35,7 +35,7 @@ festivals/{festivalId}
     id, festivalId, title, totalAmount (int ₹), receiptDate, description, createdBy,
     receiptUrl (Cloudinary), storagePath (legacy, null), imageUrl (legacy), isDeleted, year,
     createdAt, updatedAt, lastEditedBy, paidBy, isReimbursement (true = "To Be Paid"),
-    deletedBy, deletedAt, deleteReason ('individual'|'festival')   # deleteReason [T09]
+    deletedBy, deletedAt, deleteReason ('individual'|'festival')   # soft delete (T09); all three cleared on restore
     festivals/{id}/bills/{billId}/logs/{logId}
       action ('created'|'edited'|'deleted'|'restored'|'reimbursement_settled'),
       changedBy, changedByUsername, timestamp
@@ -44,7 +44,7 @@ festivals/{festivalId}
     id, festivalId, amount (int ₹), dateReceived, year, createdBy, isDeleted,
     createdAt, updatedAt, lastEditedBy, receivedFrom, handledBy,
     deletedAt, deletedBy,               # soft delete (server time, username)
-    deleteReason                        # [T09]
+    deleteReason ('individual'|'festival')   # T09; cleared on restore
     festivals/{id}/funds/{fundId}/logs/{logId}   # 'created', 'deleted', 'restored' (same shape as receipt logs)
 
   festivals/{id}/notes/{noteId}         # title, content, createdBy, creatorName, createdAt, updatedAt
@@ -65,14 +65,18 @@ Old v2 collections (`bill_categories`, top-level `funds`, `bill_logs`, `shopping
 
 ### Indexes
 - **`firestore.indexes.json`** (repo root, linked from `firebase.json`) is the source of truth since T08. Deploy with `firebase deploy --only firestore:indexes` (answer **No** if asked to delete indexes not in the file).
-- It holds: `bills` collection-group (isDeleted ↑, year ↑) and `funds` collection-group (isDeleted ↑, year ↑), used by the dashboard's yearly totals. T09 adds the purge indexes.
+- It holds:
+  - `bills` and `funds` collection-group (isDeleted ↑, year ↑): the dashboard's yearly totals (T08).
+  - `bills` and `funds` collection-group (isDeleted ↑, deletedAt ↑) and `festivals` (isDeleted ↑, deletedAt ↑): the 30-day purge (T09).
+  - Field overrides on `bills.isDeleted` and `funds.isDeleted` adding a **collection-group** ascending index (the default ones kept): the Trash lists `collectionGroup('bills'|'funds').where('isDeleted', ==, true)` (T09). Collection-group single-field indexes aren't on by default.
 - `festivals` where `nameLower ==` and `isDeleted ==` (same name in other years) uses equality filters only, so Firestore's automatic single-field indexes serve it; no composite index is listed. Add one only if a debug run shows a "requires an index" error.
 - The four old v2 indexes were deleted by the owner (Dec 2026).
 
 ### Read costs (T08)
 - Dashboard totals query `collectionGroup('bills'|'funds')` filtered on the server by `year` and `isDeleted`, so opening it costs reads for **this year** only.
 - The dashboard keeps one festivals / funds / bills listener per selected year (`SharedStream`, `core/utils/shared_stream.dart`), shared by the list, the FAB and the budget card, and recreated only when the year changes. Export reuses them.
-- No stream or one-shot read is created inside `build()`; screens keep them in state (exception until T09: the Trash tab).
+- No stream or one-shot read is created inside `build()`; screens keep them in state.
+- Trash (T09) is three queries (deleted festivals, `bills` and `funds` collection groups), not one per festival. Festival names for items of live festivals are read once each and cached.
 
 ### Times and atomic writes (from T04)
 - Every stored time (`createdAt`, `updatedAt`, `deletedAt`, log `timestamp`, `lastActivityAt`, sign-up times, the admin-transfer `timestamp`) is `FieldValue.serverTimestamp()`. Models read times with `readTime` (`core/utils/firestore_time.dart`): a pending server time shows as "now" until the server value arrives.
@@ -99,7 +103,9 @@ Old v2 collections (`bill_categories`, top-level `funds`, `bill_logs`, `shopping
 | `features/hub/screens/hub_tab.dart` | To-Do, Notes, Vendors, Memories sections inside a festival |
 | `features/hub/screens/global_vendors_screen.dart` | Global vendor directory (import from phone contacts on Android) |
 | `features/hub/screens/member_directory_screen.dart` | Committee & member contacts (Admin edits; optional link to a user account) |
-| `features/admin/screens/admin_panel_screen.dart` | Users tab (roles, ownership transfer) + Trash tab (deleted receipts: restore, permanent delete) |
+| `features/admin/screens/admin_panel_screen.dart` | Users tab (roles, ownership transfer) + Trash tab |
+| `features/admin/screens/trash_tab.dart` | Trash (T09): Festivals / Receipts / Collections sub-tabs, "Deletes in N days", Restore (blocked with "Restore <festival> first" while the festival is deleted), Delete forever (festival with a progress dialog) |
+| `features/admin/services/trash_maintenance.dart` | The Admin app's daily background job (T09): backfills old deletes, purges items deleted over 30 days ago, sets `lastPurgeAt`. Started by `MainShell` |
 | `features/more/screens/profile_screen.dart` | Profile, theme, links to Admin/directories, About + version, logout (resets pinned auto-open) |
 | `features/finance/services/export_service.dart` | PDF (with receipt images) and CSV export per festival or year |
 
@@ -121,14 +127,18 @@ Dialog with amount, refund switch, received from / refunded to, handled by, **da
 - create `funds/{id}/logs` 'created'
 - update `festival.lastActivityAt`
 
-### Delete → Trash → restore or purge (v3.9 target, T09)
-- **Delete a receipt or collection:** `isDeleted` + `deletedAt/By` + `deleteReason:'individual'` + log 'deleted', in one batch.
-- **Delete a festival (Admin):** festival `isDeleted` + `deletedAt/By`. Every child not already deleted gets `isDeleted` + `deleteReason:'festival'`. Chunked batches.
-- **Trash (Admin):** sections Festivals / Receipts / Collections.
-  - Restoring an item is blocked while its festival is deleted.
-  - Restoring a festival restores the festival and its `festival`-reason children.
-- **Permanent delete:** the item and its logs; or a festival with everything under it.
-- **Auto-purge:** when the Admin's app starts, at most once a day (`app_config/maintenance.lastPurgeAt`), items deleted over 30 days ago are permanently deleted.
+### Delete → Trash → restore or purge (T09, D21-D24)
+- **Delete a receipt or collection:** `isDeleted` + `deletedAt/By` + `deleteReason:'individual'` + log 'deleted' + `lastActivityAt`, in one transaction.
+- **Delete a festival** (`FinanceService.deleteFestival`): every receipt/collection not already deleted gets `isDeleted` + `deletedAt/By` + `deleteReason:'festival'` + log 'deleted'; then the festival gets `isDeleted` + `deletedAt/By`. Notes, to-dos and memories are untouched (hidden with the festival). Split by `commitInChunks` (≤ 450 writes per transaction), **festival doc last**, so a failed run can simply be repeated.
+- **Trash (Admin):** Festivals / Receipts / Collections. A festival row shows the items deleted with it ("N receipts · M collections"). Receipts and Collections list only `individual` items (old items without a reason count as `festival` if their festival is deleted).
+- **Restore an item** (`restoreFestivalBill/Fund`): one transaction that reads the festival and refuses while it is deleted ("Restore <name> first"); clears `deletedAt/By/Reason` + log 'restored' + `lastActivityAt`.
+- **Restore a festival** (`restoreFestival`): its `festival`-reason children (log 'restored' each), then the festival doc last. Individually deleted items stay in Trash.
+- **Permanent delete** (`purgeBill`, `purgeFund`, `purgeFestival`): logs first, then the item; for a festival, every bill/fund log, then all bills, funds (individually deleted ones too), notes, to-dos, memories and festival logs, then the festival doc. Chunked; children before parents so a failed run can be repeated. Cloudinary photos stay (D15).
+- **Auto-purge** (`TrashMaintenance.runIfDue`, started by `MainShell` when the role loads as Admin; never for Members/Viewers): once per app run, and only if `app_config/maintenance.lastPurgeAt` is before today:
+  1. Backfill old deletes: deleted festivals/bills/funds without `deletedAt` get it set to now (full 30 days); bills/funds without `deleteReason` get `festival` if their festival is deleted, else `individual`.
+  2. Purge festivals, then bills and funds, with `deletedAt` older than 30 days. A `festival`-reason item whose festival is still in Trash waits for its festival.
+  3. Set `lastPurgeAt` = server time. Any failure is logged quietly and retried next time.
+- **Totals:** the dashboard yearly totals and the yearly export count only bills/funds whose festival is in the year's live festival list.
 
 ### Lock (v3.9 target, T10)
 - **Effective lock** = `isLocked` OR `max(lastActivityAt, unlockedAt)` older than 30 days.

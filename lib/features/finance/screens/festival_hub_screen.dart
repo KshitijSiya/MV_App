@@ -370,7 +370,7 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'WARNING: This will delete the festival "${_currentFestival!.name}" and all of its receipts and collections. This cannot be undone.',
+                  'This moves "${_currentFestival!.name}" and all of its receipts and collections to Trash. The Admin can restore it there for ${AppLimits.trashRetentionDays} days; after that it is deleted for good.',
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 16),
@@ -397,14 +397,20 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                 onPressed: () => Navigator.of(ctx).pop(),
               ),
               AsyncActionButton(
-                label: 'Delete Permanently',
+                label: 'Delete',
                 style: TextButton.styleFrom(foregroundColor: Colors.red),
                 onPressed: !isMatch
                     ? null
                     : () async {
+                        final user = ctx.read<CurrentUserProvider>();
                         final ok = await runSafeSave(
                           ctx,
-                          () => _financeService.deleteFestival(festivalId: _currentFestivalId),
+                          () => _financeService.deleteFestival(
+                            festivalId: _currentFestivalId,
+                            deletedBy: user.uidOrEmpty,
+                            deletedByUsername: user.username,
+                          ),
+                          timeout: AppLimits.bulkJobTimeout,
                         );
                         if (!ok) return;
                         if (ctx.mounted) Navigator.of(ctx).pop();

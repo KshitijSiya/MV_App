@@ -41,6 +41,7 @@ class FestivalModel {
     return {
       'id': id,
       'name': name,
+      'nameLower': nameLowerOf(name),
       'year': year,
       'type': type,
       'isDeleted': isDeleted,
@@ -51,6 +52,10 @@ class FestivalModel {
       'isPinned': isPinned,
     };
   }
+
+  /// The stored `nameLower` field (T08): used to find same-name festivals in
+  /// other years with a server-side query.
+  static String nameLowerOf(String name) => name.trim().toLowerCase();
 
   factory FestivalModel.fromFirestore(DocumentSnapshot doc) {
     Map<String, dynamic> data = doc.data() as Map<String, dynamic>;

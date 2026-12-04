@@ -19,6 +19,8 @@ class GlobalVendorsScreen extends StatefulWidget {
 
 class _GlobalVendorsScreenState extends State<GlobalVendorsScreen> {
   final HubService _hubService = HubService();
+  // Created once, not in build() (CONVENTIONS §12, T08).
+  late final _vendorsStream = _hubService.getGlobalVendorsStream();
   String _vendorSearchQuery = '';
 
   @override
@@ -51,7 +53,7 @@ class _GlobalVendorsScreenState extends State<GlobalVendorsScreen> {
         ),
       ),
       body: StreamBuilder<List<VendorModel>>(
-        stream: _hubService.getGlobalVendorsStream(),
+        stream: _vendorsStream,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());

@@ -22,7 +22,8 @@ festivals/{festivalId}
   id, name, year, type ('simple'|'advanced'), iconName, isPinned, isDeleted,
   createdBy, createdAt,
   startDate, endDate                    # old festivals only: no longer written (T06, D17); read as optional, used nowhere
-  nameLower                             # [T08] for "same festival in other years"
+  nameLower                             # name trimmed + lower-cased; written on create, clone and rename (T08). Used to find
+                                        # "same festival in other years" on the server. Old festivals: tools/backfill/name_lower.js
   deletedAt, deletedBy                  # [T09]
   lastActivityAt                        # server time; set at creation and in the same transaction as every add/edit/delete/restore
                                         # of receipts, collections, notes, to-dos and memories (not vendors or member contacts)
@@ -60,18 +61,24 @@ member_contacts/{id}                    # committee/resident directory (Admin ed
                                         # name, phone, designation, createdBy, createdAt, linkedUid, linkedUsername, linkedEmail
 ```
 
-Old v2 collections (`bill_categories`, top-level `funds`, `bill_logs`, `shopping_list_categories`) are deleted from the database, and their code is gone. The `usernames` registry is written at sign-up only (usernames cannot be changed); there is no sync on app start.
+Old v2 collections (`bill_categories`, top-level `funds`, `bill_logs`, `shopping_list_categories`) are deleted from the database, and their code is gone. The `usernames` registry is written at sign-up only (usernames cannot be changed); there is no sync on app start. Sign-up claims the name in a transaction (T08): it reads `usernames/{lower}` and, if free, creates it and `users/{uid}` together; if taken, the new Auth account is deleted. The `users` collection is never scanned.
 
 ### Indexes
-- Kept in the console: **`bills` collection-group (isDeleted ↑, year ↑)**.
+- **`firestore.indexes.json`** (repo root, linked from `firebase.json`) is the source of truth since T08. Deploy with `firebase deploy --only firestore:indexes` (answer **No** if asked to delete indexes not in the file).
+- It holds: `bills` collection-group (isDeleted ↑, year ↑) and `funds` collection-group (isDeleted ↑, year ↑), used by the dashboard's yearly totals. T09 adds the purge indexes.
+- `festivals` where `nameLower ==` and `isDeleted ==` (same name in other years) uses equality filters only, so Firestore's automatic single-field indexes serve it; no composite index is listed. Add one only if a debug run shows a "requires an index" error.
 - The four old v2 indexes were deleted by the owner (Dec 2026).
-- **[T08]** `firestore.indexes.json` becomes the source of truth. It adds `funds` collection-group (isDeleted, year), and the T09 purge indexes.
+
+### Read costs (T08)
+- Dashboard totals query `collectionGroup('bills'|'funds')` filtered on the server by `year` and `isDeleted`, so opening it costs reads for **this year** only.
+- The dashboard keeps one festivals / funds / bills listener per selected year (`SharedStream`, `core/utils/shared_stream.dart`), shared by the list, the FAB and the budget card, and recreated only when the year changes. Export reuses them.
+- No stream or one-shot read is created inside `build()`; screens keep them in state (exception until T09: the Trash tab).
 
 ### Times and atomic writes (from T04)
 - Every stored time (`createdAt`, `updatedAt`, `deletedAt`, log `timestamp`, `lastActivityAt`, sign-up times, the admin-transfer `timestamp`) is `FieldValue.serverTimestamp()`. Models read times with `readTime` (`core/utils/firestore_time.dart`): a pending server time shows as "now" until the server value arrives.
   - User-chosen dates (`receiptDate`, `dateReceived`) stay normal dates. `dateReceived` is picked in the collection/refund dialog (default today, no future; T06, D9).
 - Every money change is **one transaction**: the change, its log entry and `festivals/{id}.lastActivityAt` (`FinanceService.queue*` methods + `core/services/firestore_writer.dart`). The `queue*` methods take a `FirestoreWriter`; `commitWrites` runs them in a transaction (T05).
-- **Every app write is a transaction** (from T05): `commitWrites(firestore, (w) {...})` for write-only saves, `runWriteTransaction(firestore, (tx, w) async {...})` when the save reads first (`tx.get` before any write). Queries can't run inside a transaction, so a save that needs a query (pin, delete festival) reads it from the server first. Exceptions: sign-up (Auth + one batch, needs the network anyway) and the theme preference (`ThemeProvider`, harmless and idempotent if it syncs later).
+- **Every app write is a transaction** (from T05): `commitWrites(firestore, (w) {...})` for write-only saves, `runWriteTransaction(firestore, (tx, w) async {...})` when the save reads first (`tx.get` before any write). Queries can't run inside a transaction, so a save that needs a query (pin, delete festival) reads it from the server first. Exceptions: sign-up (Auth, then one transaction claiming the username, T08) and the theme preference (`ThemeProvider`, harmless and idempotent if it syncs later).
 - Receipt edits write only the changed fields (`toUpdateMap`); `createdAt`/`createdBy` are never rewritten.
 
 ## 2. Screens and who owns what

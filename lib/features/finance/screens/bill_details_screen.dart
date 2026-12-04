@@ -17,7 +17,7 @@ import 'package:mv_app/features/finance/services/storage_service.dart';
 import 'package:mv_app/features/auth/services/user_service.dart';
 import 'package:mv_app/features/finance/utils/amount_input_formatter.dart';
 
-class BillDetailsScreen extends StatelessWidget {
+class BillDetailsScreen extends StatefulWidget {
   final FestivalBillModel festivalBill;
   final bool isReadOnly;
 
@@ -26,6 +26,21 @@ class BillDetailsScreen extends StatelessWidget {
     required this.festivalBill,
     required this.isReadOnly,
   });
+
+  @override
+  State<BillDetailsScreen> createState() => _BillDetailsScreenState();
+}
+
+class _BillDetailsScreenState extends State<BillDetailsScreen> {
+  FestivalBillModel get festivalBill => widget.festivalBill;
+  bool get isReadOnly => widget.isReadOnly;
+
+  // Created once, not in build() (CONVENTIONS §12, T08).
+  late final Stream<FestivalBillModel?> _billStream = FinanceService().getFestivalBillStream(
+    festivalId: festivalBill.festivalId,
+    billId: festivalBill.id,
+  );
+  late final Future<String> _createdByUsername = UserService().getUsernameByUid(festivalBill.createdBy);
 
   void _onMenuSelected(String value, BuildContext context) {
     switch (value) {
@@ -149,10 +164,7 @@ class BillDetailsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<FestivalBillModel?>(
-      stream: FinanceService().getFestivalBillStream(
-        festivalId: festivalBill.festivalId,
-        billId: festivalBill.id,
-      ),
+      stream: _billStream,
       initialData: festivalBill,
       builder: (context, billSnapshot) {
         final currentBill = billSnapshot.data ?? festivalBill;
@@ -227,7 +239,7 @@ class BillDetailsScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     FutureBuilder<String>(
-                      future: UserService().getUsernameByUid(currentBill.createdBy),
+                      future: _createdByUsername,
                       builder: (context, snapshot) {
                         final username = snapshot.data ?? 'Unknown';
                         return ListTile(

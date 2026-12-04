@@ -16,7 +16,7 @@ Each session ticks its row, fills in the date, and adds any console or laptop ac
 | T08 | [Read-cost fixes & index file](tasks/T08-read-costs-and-indexes.md) | T07 | `task/t08-read-costs` | ✅ | 2026-12-04 |
 | T09 | [Trash overhaul](tasks/T09-trash-overhaul.md) | T08 | `task/t09-trash` | ✅ | 2026-12-04 |
 | T10 | [Festival locking](tasks/T10-festival-locking.md) | T09 | `task/t10-locking` | ✅ | 2026-12-04 |
-| T11 | [Split large files](tasks/T11-split-large-files.md) | T10 | `task/t11-split-files` | ☐ | |
+| T11 | [Split large files](tasks/T11-split-large-files.md) | T10 | `task/t11-split-files` | ✅ | 2026-12-04 |
 | T12 | [Firestore security rules](tasks/T12-security-rules.md) | T11 | `task/t12-rules` | ☐ | |
 | T13 | [Release v3.9](tasks/T13-release-v3.9.md) | T12 | `task/t13-release` | ☐ | |
 

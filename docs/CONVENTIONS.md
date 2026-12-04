@@ -18,7 +18,7 @@ Some rules depend on shared code that a later task builds. Those are marked *(fr
 ## 2. Saving data (the safe-save helper) *(from T03; online-only from T05)*
 Every create, update or delete goes through `runSafeSave` in `lib/core/services/safe_save.dart`. It:
 1. **Checks the server is reachable** (a server-only read with a short timeout). If not, it stops immediately with *"No internet. Connect and try again."* and nothing is queued.
-2. **Writes inside a Firestore transaction.** Transactions fail when offline instead of queuing, so a failed save never uploads hours later and causes duplicates. Services use `commitWrites` / `runWriteTransaction`; a save with no service method can use `runSafeTransaction(context, (tx) async {...})`.
+2. **Writes inside a Firestore transaction.** Transactions fail when offline instead of queuing, so a failed save never uploads hours later and causes duplicates. Services use `commitWrites` / `runWriteTransaction`; a save with no service method can use `runSafeTransaction(context, (tx) async {...})`. **Every write inside a festival** (receipts, collections, notes, to-dos, memories) uses `runFestivalWrite` (`lib/features/finance/utils/festival_lock.dart`): it reads the festival in the transaction, throws `FestivalLockedException` when it is locked, and sets `lastActivityAt` *(from T10)*. Screens hide write controls while `festival.isEffectivelyLocked()`; never compute the lock anywhere else.
 3. **Times out after 15 s.**
 4. **Always clears the loading state** in `finally`.
 5. **Shows a plain message**, never raw error codes:
@@ -97,6 +97,7 @@ Also:
   - amount digits: 7
   - trash retention: 30 days
   - auto-lock inactivity: 30 days
+  - unlock reason: 100 characters
   - save timeout: 15 s
   - online-check timeout: 5 s
   - first year in the year picker: 2025

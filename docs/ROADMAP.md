@@ -15,7 +15,7 @@ Each session ticks its row, fills in the date, and adds any console or laptop ac
 | T07 | [To-do per-item updates & memories limit](tasks/T07-todos-and-memories.md) | T06 | `task/t07-todos-memories` | ✅ | 2026-12-04 |
 | T08 | [Read-cost fixes & index file](tasks/T08-read-costs-and-indexes.md) | T07 | `task/t08-read-costs` | ✅ | 2026-12-04 |
 | T09 | [Trash overhaul](tasks/T09-trash-overhaul.md) | T08 | `task/t09-trash` | ✅ | 2026-12-04 |
-| T10 | [Festival locking](tasks/T10-festival-locking.md) | T09 | `task/t10-locking` | ☐ | |
+| T10 | [Festival locking](tasks/T10-festival-locking.md) | T09 | `task/t10-locking` | ✅ | 2026-12-04 |
 | T11 | [Split large files](tasks/T11-split-large-files.md) | T10 | `task/t11-split-files` | ☐ | |
 | T12 | [Firestore security rules](tasks/T12-security-rules.md) | T11 | `task/t12-rules` | ☐ | |
 | T13 | [Release v3.9](tasks/T13-release-v3.9.md) | T12 | `task/t13-release` | ☐ | |
@@ -67,3 +67,4 @@ Each session adds a line here when the owner does something outside the code (Fi
 | 2026-12-04 | T02 | `usernames` count (17) equals `users` count (17), checked in the 2026-12-04 backup, so the start-up username sync was removed. |
 | 2026-12-04 | T08 | Deployed `firestore.indexes.json` (`bills` + `funds` collection-group, both Enabled; nothing deleted). Ran `tools/backfill/name_lower.js --confirm` (4 festivals updated; re-run shows nothing to do). App checks passed in debug. |
 | 2026-12-04 | T09 | Backup taken before running the new build (`backups/2026-12-04_1706`, copied to Drive). Deployed `firestore.indexes.json` (Trash + purge indexes, `isDeleted` collection-group overrides; nothing deleted). Trash verification checks passed on a test festival. |
+| 2026-12-04 | T10 | **Pending (do at T13, before the release goes out):** take a backup, then `node tools/backfill/last_activity.js` (dry run, then `--confirm`). Festivals idle for more than 30 days (e.g. Ganesh 2026) will show as locked after release; that's expected. |

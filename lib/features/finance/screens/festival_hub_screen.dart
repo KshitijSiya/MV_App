@@ -42,6 +42,10 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
   List<FestivalModel> _allFestivalYears = [];
   bool _isLoadingYears = true;
 
+  // The open festival's own doc, live, so a lock made on another device shows
+  // here at once (T10). Re-created only when the festival changes.
+  StreamSubscription<FestivalModel>? _festivalSub;
+
   // Same-name festivals in other years: one listener, kept while the name
   // stays the same and cancelled in dispose() (T08).
   StreamSubscription<List<FestivalModel>>? _sameNameSub;
@@ -64,19 +68,29 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
     _tabController = TabController(length: 2, vsync: this);
     _currentFestivalId = widget.festivalId;
     _openFestivalStreams();
-    _loadFestivalAndYears();
+    _watchFestival();
   }
 
   @override
   void dispose() {
+    _festivalSub?.cancel();
     _sameNameSub?.cancel();
     _tabController.dispose();
     super.dispose();
   }
 
-  void _loadFestivalAndYears() async {
-    final fest = await _financeService.getFestivalStream(_currentFestivalId).first;
-    if (!mounted) return;
+  void _watchFestival() {
+    _festivalSub?.cancel();
+    final id = _currentFestivalId;
+    _festivalSub = _financeService.getFestivalStream(id).listen(
+      (fest) {
+        if (mounted && id == _currentFestivalId) _onFestival(fest);
+      },
+      onError: (Object e) => debugPrint('festival stream: $e'),
+    );
+  }
+
+  void _onFestival(FestivalModel fest) async {
     final int requiredTabLength = fest.type == 'advanced' ? 3 : 2;
 
     if (_tabController.length != requiredTabLength) {
@@ -344,7 +358,6 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                 ),
               );
               if (!ok) return;
-              _loadFestivalAndYears();
               if (ctx.mounted) Navigator.of(ctx).pop();
             },
           ),
@@ -420,6 +433,202 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
             ],
           );
         }
+      ),
+    );
+  }
+
+  // --- Festival lock (T10, D25-D29) ---
+
+  void _openFestivalLog() {
+    final festival = _currentFestival;
+    if (festival == null) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => EntryLogScreen.festival(festivalId: festival.id, title: festival.name),
+      ),
+    );
+  }
+
+  /// "Locked" banner above both tabs. The Admin also gets Unlock and, when
+  /// money is unsettled, "₹X unsettled" (D28).
+  Widget _buildLockedBanner(bool isAdmin, BudgetSummary budget) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+        child: Row(
+          children: [
+            Icon(Icons.lock, size: 20, color: scheme.onSecondaryContainer),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    "Locked — this festival's records are final.",
+                    style: TextStyle(color: scheme.onSecondaryContainer, fontWeight: FontWeight.w600),
+                  ),
+                  if (isAdmin && budget.unsettled > 0)
+                    Text(
+                      '${_currencyFormat.format(budget.unsettled)} unsettled',
+                      style: TextStyle(color: scheme.error, fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                ],
+              ),
+            ),
+            if (isAdmin)
+              OnlineOnly(
+                child: TextButton(
+                  onPressed: _showUnlockFestivalDialog,
+                  child: const Text('Unlock'),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Manual lock: shows the budget, warns about unsettled money but still
+  /// allows it (D28). No PDF step (D29).
+  void _showLockFestivalDialog(BudgetSummary budget) {
+    final festival = _currentFestival;
+    if (festival == null) return;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Lock ${festival.name}?'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Its receipts, collections, notes, to-dos and memories become final. '
+                'Nobody can change them, the Admin included, until it is unlocked. Export still works.',
+              ),
+              BudgetSummaryCard(summary: budget),
+              if (budget.unsettled > 0)
+                Row(
+                  children: [
+                    Icon(Icons.warning_amber, color: Theme.of(ctx).colorScheme.error),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${_currencyFormat.format(budget.unsettled)} still unsettled. Lock anyway?',
+                        style: TextStyle(color: Theme.of(ctx).colorScheme.error, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            child: const Text('Cancel'),
+            onPressed: () => Navigator.of(ctx).pop(),
+          ),
+          AsyncActionButton(
+            label: budget.unsettled > 0 ? 'Lock anyway' : 'Lock',
+            onPressed: () async {
+              final user = ctx.read<CurrentUserProvider>();
+              final ok = await runSafeSave(
+                ctx,
+                () => _financeService.lockFestival(
+                  festivalId: festival.id,
+                  lockedBy: user.uidOrEmpty,
+                  lockedByUsername: user.username,
+                ),
+                successMessage: '${festival.name} is locked.',
+              );
+              if (ok && ctx.mounted) Navigator.of(ctx).pop();
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Deliberate unlock (D25): type the exact name and a reason. Works for a
+  /// manual lock and an auto-lock; restarts the 30-day clock (D26).
+  void _showUnlockFestivalDialog() {
+    final festival = _currentFestival;
+    if (festival == null) return;
+    final nameController = TextEditingController();
+    final reasonController = TextEditingController();
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final canUnlock = nameController.text.trim() == festival.name &&
+              reasonController.text.trim().isNotEmpty;
+          return AlertDialog(
+            title: Text('Unlock ${festival.name}?'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Unlocking lets people change its records again. The unlock and its reason are saved in the festival log.',
+                  ),
+                  const SizedBox(height: 16),
+                  Text('Type "${festival.name}" to confirm:'),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: nameController,
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                      hintText: 'Type festival name',
+                    ),
+                    autofocus: true,
+                    onChanged: (_) => setDialogState(() {}),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: reasonController,
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                      labelText: 'Reason',
+                    ),
+                    maxLength: AppLimits.maxUnlockReasonLength,
+                    textCapitalization: TextCapitalization.sentences,
+                    onChanged: (_) => setDialogState(() {}),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                child: const Text('Cancel'),
+                onPressed: () => Navigator.of(ctx).pop(),
+              ),
+              AsyncActionButton(
+                label: 'Unlock',
+                onPressed: !canUnlock
+                    ? null
+                    : () async {
+                        final user = ctx.read<CurrentUserProvider>();
+                        final ok = await runSafeSave(
+                          ctx,
+                          () => _financeService.unlockFestival(
+                            festivalId: festival.id,
+                            reason: reasonController.text.trim(),
+                            unlockedBy: user.uidOrEmpty,
+                            unlockedByUsername: user.username,
+                          ),
+                          successMessage: '${festival.name} is unlocked.',
+                        );
+                        if (ok && ctx.mounted) Navigator.of(ctx).pop();
+                      },
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -586,8 +795,9 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
 
     final festival = _currentFestival!;
     
-    // TEMPORARY: Disabled past-year lock for testing so you can add/edit/delete archives
-    const isReadOnly = false; 
+    // Locked by the Admin or after 30 days without activity (T10, D26-D27):
+    // every write control is hidden, for everyone including the Admin.
+    final isReadOnly = festival.isEffectivelyLocked();
 
     return StreamBuilder<List<FestivalBillModel>>(
       stream: _billsStream,
@@ -640,7 +850,7 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                                 setState(() {
                                   _currentFestivalId = newId;
                                   _openFestivalStreams();
-                                  _loadFestivalAndYears();
+                                  _watchFestival();
                                 });
                               }
                             },
@@ -661,6 +871,12 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                           onSelected: (val) {
                             if (val == 'rename') {
                               _showRenameFestivalDialog();
+                            } else if (val == 'lock') {
+                              _showLockFestivalDialog(budget);
+                            } else if (val == 'unlock') {
+                              _showUnlockFestivalDialog();
+                            } else if (val == 'log') {
+                              _openFestivalLog();
                             } else if (val == 'delete') {
                               _showDeleteFestivalDialog();
                             }
@@ -670,10 +886,20 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                               value: 'rename',
                               child: Text('Rename Festival'),
                             ),
-                            const PopupMenuItem(
-                              value: 'delete',
-                              child: Text('Delete Festival', style: TextStyle(color: Colors.red)),
+                            PopupMenuItem(
+                              value: isReadOnly ? 'unlock' : 'lock',
+                              child: Text(isReadOnly ? 'Unlock Festival' : 'Lock Festival'),
                             ),
+                            const PopupMenuItem(
+                              value: 'log',
+                              child: Text('Festival Log'),
+                            ),
+                            // A locked festival can't be deleted: unlock it first (T10).
+                            if (!isReadOnly)
+                              const PopupMenuItem(
+                                value: 'delete',
+                                child: Text('Delete Festival', style: TextStyle(color: Colors.red)),
+                              ),
                           ],
                         ));
                       }
@@ -723,7 +949,11 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                   ],
                 ),
               ),
-              body: TabBarView(
+              body: Column(
+                children: [
+                  if (isReadOnly) _buildLockedBanner(user.isAdmin, budget),
+                  Expanded(
+                    child: TabBarView(
                 controller: _tabController,
                 children: [
                   // Tab 1: Finance Module
@@ -736,7 +966,7 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                       // Quick Action buttons (hidden for Viewers and until the role loads)
                       Builder(
                         builder: (context) {
-                          if (!user.canWrite) {
+                          if (!user.canWrite || isReadOnly) {
                             return const SizedBox.shrink();
                           }
                           return Padding(
@@ -813,11 +1043,14 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                   ),
 
                   // Tab 2: Hub (To-Do, Notes, Vendors, Memories)
-                  HubTab(festival: festival),
+                  HubTab(festival: festival, isLocked: isReadOnly),
 
                   // Tab 3: Advanced Schedule (Conditional)
                   if (festival.type == 'advanced')
                     _buildScheduleTab(festival),
+                ],
+                    ),
+                  ),
                 ],
               ),
             );

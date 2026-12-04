@@ -38,6 +38,7 @@ class AppLimits {
   static const int maxNoteLength = 300; // note content
   static const int maxCaptionLength = 60; // memory caption
   static const int maxContactNameLength = 40; // member directory name
+  static const int maxUnlockReasonLength = 100; // festival unlock reason (T10)
   static const int phoneDigits = 10;
 
   // ---------- Money ----------
@@ -48,6 +49,7 @@ class AppLimits {
   /// Deleted festivals, receipts and collections stay in Trash this long,
   /// then the Admin's app purges them (D24).
   static const int trashRetentionDays = 30;
+  /// A festival with no activity for longer than this is locked (D26, T10).
   static const int autoLockInactivityDays = 30;
 
   // ---------- Network (CONVENTIONS §2) ----------

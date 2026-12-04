@@ -22,6 +22,10 @@ class BudgetSummary {
 
   /// Cash in hand: total collections minus cash spent.
   int get cashBalance => totalFunds - cashSpent;
+
+  /// Money still to settle (T10, D28): cash not yet returned (or overspent)
+  /// plus what is still owed to people. 0 when the festival is settled.
+  int get unsettled => cashBalance.abs() + pendingDues;
 }
 
 /// The one place budget maths is done. Pass only the bills and funds that

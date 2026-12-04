@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:mv_app/core/constants/app_limits.dart';
@@ -779,6 +780,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  static final NumberFormat _currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
+
+  /// Budget of each festival, from the year's already-loaded receipts and
+  /// collections (T10: the Admin's "₹X unsettled" chip).
+  Map<String, BudgetSummary> _budgetsByFestival(List<FestivalBillModel> bills, List<FestivalFundModel> funds) {
+    final billsBy = <String, List<FestivalBillModel>>{};
+    final fundsBy = <String, List<FestivalFundModel>>{};
+    for (final b in bills) {
+      (billsBy[b.festivalId] ??= []).add(b);
+    }
+    for (final f in funds) {
+      (fundsBy[f.festivalId] ??= []).add(f);
+    }
+    return {
+      for (final id in {...billsBy.keys, ...fundsBy.keys})
+        id: computeBudget(billsBy[id] ?? const [], fundsBy[id] ?? const []),
+    };
+  }
+
   Widget _buildGlobalBudgetCard() {
     return StreamBuilder<List<FestivalModel>>(
       stream: _festivalsStream.stream,
@@ -964,12 +984,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   );
                 }
 
-                // FESTIVALS LIST
+                // FESTIVALS LIST. The Admin's "₹X unsettled" chip (T10, D28)
+                // uses the year's receipts and collections already loaded for
+                // the budget card: no extra reads.
+                return StreamBuilder<List<FestivalBillModel>>(
+                  stream: _yearBillsStream.stream,
+                  builder: (context, billsSnapshot) => StreamBuilder<List<FestivalFundModel>>(
+                  stream: _yearFundsStream.stream,
+                  builder: (context, fundsSnapshot) {
+                final budgets = user.isAdmin
+                    ? _budgetsByFestival(billsSnapshot.data ?? const [], fundsSnapshot.data ?? const [])
+                    : const <String, BudgetSummary>{};
                 return ListView.builder(
                   padding: const EdgeInsets.all(16),
                   itemCount: festivals.length,
                   itemBuilder: (context, index) {
                     final festival = festivals[index];
+                    final isLocked = festival.isEffectivelyLocked();
+                    final unsettled = isLocked ? (budgets[festival.id]?.unsettled ?? 0) : 0;
                     return Card(
                       margin: const EdgeInsets.only(bottom: 16),
                       shape: festival.isPinned
@@ -1025,6 +1057,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                             overflow: TextOverflow.ellipsis,
                                           ),
                                         ),
+                                        // Lock icon for everyone (D28).
+                                        if (isLocked) ...[
+                                          const SizedBox(width: 6),
+                                          Tooltip(
+                                            message: 'Locked',
+                                            child: Icon(Icons.lock, size: 16, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                                          ),
+                                        ],
                                         if (festival.isPinned) ...[
                                           const SizedBox(width: 8),
                                           Container(
@@ -1052,6 +1092,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                         ],
                                       ],
                                     ),
+                                    // Admin only: money left to settle (D28).
+                                    if (user.isAdmin && unsettled > 0)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 4),
+                                        child: Text(
+                                          '${_currency.format(unsettled)} unsettled',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: Theme.of(context).colorScheme.error,
+                                          ),
+                                        ),
+                                      ),
                                   ],
                                 ),
                               ),
@@ -1095,16 +1148,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                             ],
                                           ),
                                         ),
-                                        const PopupMenuItem(
-                                          value: 'delete',
-                                          child: Row(
-                                            children: [
-                                              Icon(Icons.delete, size: 18, color: Colors.red),
-                                              SizedBox(width: 8),
-                                              Text('Delete Festival', style: TextStyle(color: Colors.red)),
-                                            ],
+                                        // A locked festival can't be deleted: unlock it first (T10).
+                                        if (!isLocked)
+                                          const PopupMenuItem(
+                                            value: 'delete',
+                                            child: Row(
+                                              children: [
+                                                Icon(Icons.delete, size: 18, color: Colors.red),
+                                                SizedBox(width: 8),
+                                                Text('Delete Festival', style: TextStyle(color: Colors.red)),
+                                              ],
+                                            ),
                                           ),
-                                        ),
                                       ],
                                     ));
                                   }
@@ -1117,6 +1172,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                     );
                   },
+                );
+                  },
+                  ),
                 );
               },
             ),

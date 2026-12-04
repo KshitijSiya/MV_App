@@ -5,6 +5,7 @@ import 'package:mv_app/features/finance/models/log_entry_model.dart';
 import 'package:mv_app/features/finance/models/festival_model.dart';
 import 'package:mv_app/features/finance/models/festival_fund_model.dart';
 import 'package:mv_app/features/finance/models/festival_bill_model.dart';
+import 'package:mv_app/features/finance/utils/festival_lock.dart';
 
 class FinanceService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
@@ -141,6 +142,8 @@ class FinanceService {
     required String deletedByUsername,
   }) async {
     final festRef = _festivalRef(festivalId);
+    // A locked festival can't be deleted: the Admin unlocks it first (T10).
+    ensureFestivalWritable(await festRef.get(_server));
     final bills = await festRef.collection('bills').where('isDeleted', isEqualTo: false).get(_server);
     final funds = await festRef.collection('funds').where('isDeleted', isEqualTo: false).get(_server);
 
@@ -214,6 +217,52 @@ class FinanceService {
         'updatedAt': FieldValue.serverTimestamp(),
         'lastEditedBy': restoredBy,
       };
+
+  // ---------------------------------------------------------------------------
+  // Festival lock (T10, D25-D28). Admin only (the screens show these to the
+  // Admin; rules come in T12). Each is one transaction with a festival log.
+  // ---------------------------------------------------------------------------
+
+  /// Locks a festival for everyone (D27). Doesn't change `lastActivityAt`.
+  Future<void> lockFestival({
+    required String festivalId,
+    required String lockedBy,
+    required String lockedByUsername,
+  }) {
+    final festRef = _festivalRef(festivalId);
+    return runWriteTransaction<void>(_firestore, (tx, w) async {
+      final fest = await tx.get(festRef);
+      if (!fest.exists) throw const SafeSaveException('This festival no longer exists.');
+      if (fest.data()?['isLocked'] == true) throw const SafeSaveException('This festival is already locked.');
+      w.update(festRef, {
+        'isLocked': true,
+        'lockedAt': FieldValue.serverTimestamp(),
+        'lockedBy': lockedByUsername,
+      });
+      queueLog(w, festRef, action: 'locked', changedBy: lockedBy, changedByUsername: lockedByUsername);
+    });
+  }
+
+  /// Unlocks a festival, whether the Admin locked it or it auto-locked (D25).
+  /// `unlockedAt` restarts the 30-day inactivity clock (D26).
+  Future<void> unlockFestival({
+    required String festivalId,
+    required String reason,
+    required String unlockedBy,
+    required String unlockedByUsername,
+  }) {
+    final festRef = _festivalRef(festivalId);
+    return runWriteTransaction<void>(_firestore, (tx, w) async {
+      final fest = await tx.get(festRef);
+      if (!fest.exists) throw const SafeSaveException('This festival no longer exists.');
+      w.update(festRef, {
+        'isLocked': false,
+        'unlockedAt': FieldValue.serverTimestamp(),
+      });
+      queueLog(w, festRef,
+          action: 'unlocked', changedBy: unlockedBy, changedByUsername: unlockedByUsername, reason: reason);
+    });
+  }
 
   // --- End of Festival Methods ---
 
@@ -299,10 +348,16 @@ class FinanceService {
   }
 
   // ---------------------------------------------------------------------------
-  // Receipts and collections. Every money change is ONE transaction: the
-  // change, its log entry and festivals/{id}.lastActivityAt (CONVENTIONS §4,
-  // D26). Transactions are never queued offline (T05, D12).
+  // Receipts and collections. Every money change is ONE transaction
+  // ([runFestivalWrite]): the festival lock check (T10), the change, its log
+  // entry and festivals/{id}.lastActivityAt (CONVENTIONS §4, D26).
+  // Transactions are never queued offline (T05, D12). The `queue…` methods
+  // add only the change and its log: call them inside [_festivalWrite].
   // ---------------------------------------------------------------------------
+
+  /// [runFestivalWrite] for a write that needs no reads of its own.
+  Future<void> _festivalWrite(String festivalId, void Function(FirestoreWriter w) build) =>
+      runFestivalWrite<void>(_firestore, festivalId, (tx, w) async => build(w));
 
   DocumentReference<Map<String, dynamic>> _billRef(String festivalId, String billId) =>
       _firestore.collection('festivals').doc(festivalId).collection('bills').doc(billId);
@@ -310,7 +365,7 @@ class FinanceService {
   DocumentReference<Map<String, dynamic>> _fundRef(String festivalId, String fundId) =>
       _firestore.collection('festivals').doc(festivalId).collection('funds').doc(fundId);
 
-  /// Queues a new receipt + 'created' log + activity. Returns the new id.
+  /// Queues a new receipt + 'created' log. Returns the new id.
   String queueAddFestivalBill(
     FirestoreWriter w, {
     required String festivalId,
@@ -320,7 +375,6 @@ class FinanceService {
     final docRef = _firestore.collection('festivals').doc(festivalId).collection('bills').doc();
     w.set(docRef, bill.toCreateMap(id: docRef.id, festivalId: festivalId));
     queueLog(w, docRef, action: 'created', changedBy: bill.createdBy, changedByUsername: username);
-    queueFestivalActivity(w, _firestore, festivalId);
     return docRef.id;
   }
 
@@ -330,7 +384,7 @@ class FinanceService {
     required String username,
   }) async {
     late String id;
-    await commitWrites(_firestore, (w) {
+    await _festivalWrite(festivalId, (w) {
       id = queueAddFestivalBill(w, festivalId: festivalId, bill: bill, username: username);
     });
     return id;
@@ -346,7 +400,6 @@ class FinanceService {
     final docRef = _billRef(festivalId, bill.id);
     w.update(docRef, bill.toUpdateMap(editedBy: editedBy));
     queueLog(w, docRef, action: 'edited', changedBy: editedBy, changedByUsername: editedByUsername);
-    queueFestivalActivity(w, _firestore, festivalId);
   }
 
   Future<void> updateFestivalBill({
@@ -355,7 +408,7 @@ class FinanceService {
     required String editedBy,
     required String editedByUsername,
   }) =>
-      commitWrites(_firestore, (w) => queueUpdateFestivalBill(w,
+      _festivalWrite(festivalId, (w) => queueUpdateFestivalBill(w,
           festivalId: festivalId, bill: bill, editedBy: editedBy, editedByUsername: editedByUsername));
 
   void queueDeleteFestivalBill(
@@ -368,7 +421,6 @@ class FinanceService {
     final docRef = _billRef(festivalId, billId);
     w.update(docRef, _deletedFields(deletedByUsername, DeleteReason.individual));
     queueLog(w, docRef, action: 'deleted', changedBy: deletedBy, changedByUsername: deletedByUsername);
-    queueFestivalActivity(w, _firestore, festivalId);
   }
 
   Future<void> deleteFestivalBill({
@@ -377,7 +429,7 @@ class FinanceService {
     required String deletedBy,
     required String deletedByUsername,
   }) =>
-      commitWrites(_firestore, (w) => queueDeleteFestivalBill(w,
+      _festivalWrite(festivalId, (w) => queueDeleteFestivalBill(w,
           festivalId: festivalId, billId: billId, deletedBy: deletedBy, deletedByUsername: deletedByUsername));
 
   /// Mark a festival bill's reimbursement as settled / paid from fund
@@ -395,7 +447,6 @@ class FinanceService {
       'lastEditedBy': settledBy,
     });
     queueLog(w, docRef, action: 'reimbursement_settled', changedBy: settledBy, changedByUsername: settledByUsername);
-    queueFestivalActivity(w, _firestore, festivalId);
   }
 
   Future<void> markFestivalBillReimbursed({
@@ -404,7 +455,7 @@ class FinanceService {
     required String settledBy,
     required String settledByUsername,
   }) =>
-      commitWrites(_firestore, (w) => queueMarkFestivalBillReimbursed(w,
+      _festivalWrite(festivalId, (w) => queueMarkFestivalBillReimbursed(w,
           festivalId: festivalId, billId: billId, settledBy: settledBy, settledByUsername: settledByUsername));
 
   /// Stream a single festival bill for live updates
@@ -448,6 +499,8 @@ class FinanceService {
         if (fest.data()?['isDeleted'] == true) {
           throw SafeSaveException('Restore ${fest.data()?['name'] ?? 'the festival'} first.');
         }
+        // A locked festival takes nothing back either (T10, D27).
+        if (isFestivalDataLocked(fest.data()!)) throw const FestivalLockedException();
         final item = await tx.get(itemRef);
         if (!item.exists) {
           throw const SafeSaveException('This item no longer exists.');
@@ -553,13 +606,16 @@ class FinanceService {
     });
   }
 
+  /// Festival events: lock and unlock, with reasons (T10).
+  Stream<List<LogEntryModel>> getFestivalLogsStream(String festivalId) => getLogsStream('festivals/$festivalId');
+
   Stream<List<LogEntryModel>> getFestivalBillLogsStream({required String festivalId, required String billId}) =>
       getLogsStream('festivals/$festivalId/bills/$billId');
 
   Stream<List<LogEntryModel>> getFestivalFundLogsStream({required String festivalId, required String fundId}) =>
       getLogsStream('festivals/$festivalId/funds/$fundId');
 
-  /// Queues a new collection + 'created' log + activity (D8). Returns the new id.
+  /// Queues a new collection + 'created' log (D8). Returns the new id.
   String queueAddFestivalFund(
     FirestoreWriter w, {
     required String festivalId,
@@ -569,7 +625,6 @@ class FinanceService {
     final docRef = _firestore.collection('festivals').doc(festivalId).collection('funds').doc();
     w.set(docRef, fund.toCreateMap(id: docRef.id, festivalId: festivalId));
     queueLog(w, docRef, action: 'created', changedBy: fund.createdBy, changedByUsername: username);
-    queueFestivalActivity(w, _firestore, festivalId);
     return docRef.id;
   }
 
@@ -579,7 +634,7 @@ class FinanceService {
     required String username,
   }) async {
     late String id;
-    await commitWrites(_firestore, (w) {
+    await _festivalWrite(festivalId, (w) {
       id = queueAddFestivalFund(w, festivalId: festivalId, fund: fund, username: username);
     });
     return id;
@@ -595,7 +650,6 @@ class FinanceService {
     final docRef = _fundRef(festivalId, fundId);
     w.update(docRef, _deletedFields(deletedByUsername, DeleteReason.individual));
     queueLog(w, docRef, action: 'deleted', changedBy: deletedBy, changedByUsername: deletedByUsername);
-    queueFestivalActivity(w, _firestore, festivalId);
   }
 
   Future<void> deleteFestivalFund({
@@ -604,7 +658,7 @@ class FinanceService {
     required String deletedBy,
     required String deletedByUsername,
   }) =>
-      commitWrites(_firestore, (w) => queueDeleteFestivalFund(w,
+      _festivalWrite(festivalId, (w) => queueDeleteFestivalFund(w,
           festivalId: festivalId, fundId: fundId, deletedBy: deletedBy, deletedByUsername: deletedByUsername));
 
   /// Brings one collection back from Trash (D8, D22); same rules as receipts.

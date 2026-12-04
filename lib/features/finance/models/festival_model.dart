@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:mv_app/core/utils/firestore_time.dart';
+import 'package:mv_app/features/finance/utils/festival_lock.dart';
 
 /// Values of `deleteReason` on receipts and collections (T09, D22).
 class DeleteReason {
@@ -36,6 +37,15 @@ class FestivalModel {
   final DateTime? deletedAt;
   final String? deletedBy;
 
+  /// Locked by the Admin (T10, D25). An auto-lock is not stored: use
+  /// [isEffectivelyLocked]. [lockedBy] is a username.
+  final bool isLocked;
+  final DateTime? lockedAt;
+  final String? lockedBy;
+
+  /// Last unlock by the Admin: restarts the 30-day inactivity clock (D26).
+  final DateTime? unlockedAt;
+
   FestivalModel({
     required this.id,
     required this.name,
@@ -51,7 +61,21 @@ class FestivalModel {
     this.lastActivityAt,
     this.deletedAt,
     this.deletedBy,
+    this.isLocked = false,
+    this.lockedAt,
+    this.lockedBy,
+    this.unlockedAt,
   });
+
+  /// Locked by the Admin, or auto-locked after 30 days with no activity
+  /// (T10, D26). The one place screens ask; services use [isFestivalDataLocked].
+  bool isEffectivelyLocked([DateTime? now]) => isFestivalLocked(
+        isLocked: isLocked,
+        createdAt: createdAt,
+        lastActivityAt: lastActivityAt,
+        unlockedAt: unlockedAt,
+        now: now,
+      );
 
   /// Fields for a new festival. Times come from the server (CONVENTIONS §6).
   Map<String, dynamic> toCreateMap() {
@@ -91,6 +115,10 @@ class FestivalModel {
       lastActivityAt: readTimeOrNull(data['lastActivityAt']),
       deletedAt: readTimeOrNull(data['deletedAt']),
       deletedBy: data['deletedBy'] as String?,
+      isLocked: data['isLocked'] == true,
+      lockedAt: readTimeOrNull(data['lockedAt']),
+      lockedBy: data['lockedBy'] as String?,
+      unlockedAt: readTimeOrNull(data['unlockedAt']),
     );
   }
 

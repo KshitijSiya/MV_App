@@ -33,7 +33,7 @@ The app ships as an Android APK (shared over WhatsApp) and a website (`mvmm-app.
   - `constants/app_limits.dart` (every limit), `providers/current_user_provider.dart` (uid, username, role)
   - `services/`: `safe_save.dart` (`runSafeSave`, `runSafeUpload`), update check
   - `widgets/`: `receipt_image_picker`, `date_picker_field`, `budget_summary_card`, `vendor_tile`, `async_action_button`, update checker
-  - `utils/`: file saving, empty states, loading messages
+  - `utils/`: file saving, empty states, loading messages, `SharedStream` (one listener shared by several widgets)
 - `lib/features/auth/`: login, sign-up, email verification, `AuthService`, `UserService` (roles, admin transfer).
 - `lib/features/shell/`: `MainShell` (shows the admin-transfer offer and hosts the dashboard).
 - `lib/features/finance/`: dashboard (year picker, budget card, festival list), festival screen (Finance + Hub tabs), add/edit/details/log screens for receipts, `FinanceService`, export (PDF/CSV), Cloudinary `StorageService`, `PermissionService`, `utils/budget.dart` (`computeBudget`).
@@ -42,6 +42,7 @@ The app ships as an Android APK (shared over WhatsApp) and a website (`mvmm-app.
 - `lib/features/more/`: profile and settings, theme provider.
 - `tools/`: scripts that run on a laptop (backup, restore, backfills, rules tests). Added from T01.
   - `tools/backup/` (see its README): set `$env:MV_SA_KEY` to the key path, then `npm install`, `npm run backup`, `npm run restore -- <folder>` (dry run; `--collection <path> [--recursive]`, `--confirm` to write).
+  - `tools/backfill/` (see its README): one-off data fixes, e.g. `node tools/backfill/name_lower.js` (dry run; `--confirm` to write). Uses `tools/backup`'s packages and `MV_SA_KEY`.
 - `docs/`: everything below.
 
 ## Read before working

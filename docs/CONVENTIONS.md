@@ -124,6 +124,7 @@ Check `lib/core` first. Shared pieces:
 - `empty_states`
 - `loading_messages`
 - `file_saver`
+- `shared_stream` (`SharedStream`: one listener shared by several widgets, replays the latest value)
 
 If something is needed in two places, move it into `lib/core` instead of copying it. Fix bugs in the shared piece, not in copies.
 
@@ -135,8 +136,8 @@ If something is needed in two places, move it into `lib/core` instead of copying
 
 ## 12. Firestore usage and free-tier budget
 - **No whole-collection or unfiltered reads on screens.** Filter on the server (`where`), never download everything and filter on the phone.
-- Every new query that needs a composite index gets that index added to `firestore.indexes.json` in the same task *(file from T08)*. Indexes are free; never avoid one by reading more data.
-- Create streams **once** (in `initState`, or cached per input like the selected year), **never inside `build()`**.
+- Every new query that needs a composite index gets that index added to **`firestore.indexes.json`** (repo root, wired in `firebase.json`; the full index list lives there, since T08) in the same task. Indexes are free; never avoid one by reading more data.
+- Create streams **once** (in `initState`, a `late final` field, or cached per input like the selected year), **never inside `build()`**. The same goes for one-shot reads in a `FutureBuilder`. When several widgets show the same stream, wrap it in `SharedStream` (`core/utils/shared_stream.dart`) and `dispose()` it when its input changes and in `dispose()`.
 - Cancel every manual `.listen()` in `dispose()`.
 - Avoid repeated lookups: cache usernames, and use the provider for the current user.
 - Rough budget per action: opening the dashboard should cost reads in proportion to **this year's** data, not all years.

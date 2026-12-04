@@ -19,6 +19,7 @@ import 'package:mv_app/core/utils/file_saver.dart' as saver;
 import 'package:mv_app/features/more/screens/profile_screen.dart';
 import 'package:mv_app/features/finance/screens/festival_hub_screen.dart';
 import 'package:mv_app/core/utils/loading_messages.dart';
+import 'package:mv_app/core/utils/shared_stream.dart';
 import 'package:mv_app/core/widgets/online_only.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -39,6 +40,39 @@ class _DashboardScreenState extends State<DashboardScreen> {
   late int _selectedYear;
   final List<int> _availableYears = [];
 
+  // One listener each per selected year, shared by every widget that shows
+  // them; recreated only when the year changes (CONVENTIONS §12, T08).
+  late SharedStream<List<FestivalModel>> _festivalsStream;
+  late SharedStream<List<FestivalFundModel>> _yearFundsStream;
+  late SharedStream<List<FestivalBillModel>> _yearBillsStream;
+
+  void _openYearStreams() {
+    _festivalsStream = SharedStream(_financeService.getFestivalsStream(_selectedYear));
+    _yearFundsStream = SharedStream(_financeService.getAllFestivalFundsStream(_selectedYear));
+    _yearBillsStream = SharedStream(_financeService.getAllBillsStream(_selectedYear));
+  }
+
+  void _closeYearStreams() {
+    _festivalsStream.dispose();
+    _yearFundsStream.dispose();
+    _yearBillsStream.dispose();
+  }
+
+  void _selectYear(int year) {
+    if (year == _selectedYear) return;
+    setState(() {
+      _closeYearStreams();
+      _selectedYear = year;
+      _openYearStreams();
+    });
+  }
+
+  @override
+  void dispose() {
+    _closeYearStreams();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -52,6 +86,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (!_availableYears.contains(_selectedYear)) {
       _selectedYear = _availableYears.last;
     }
+    _openYearStreams();
   }
 
   static bool _hasAutoOpenedPinnedFestival = false;
@@ -499,7 +534,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final scaffoldContext = ScaffoldMessenger.of(context);
     
     // Fetch active festivals list first
-    final festivals = await _financeService.getFestivalsStream(_selectedYear).first;
+    final festivals = await _festivalsStream.stream.first;
     if (!mounted) return;
     
     String selectedFormat = 'pdf'; // 'pdf' or 'excel'
@@ -658,7 +693,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               final List<FestivalBillModel> allBills = [];
                               final List<FestivalFundModel> allFunds = [];
                               
-                              final yearlyFunds = await _financeService.getAllFestivalFundsStream(_selectedYear).first;
+                              final yearlyFunds = await _yearFundsStream.stream.first;
                               allFunds.addAll(yearlyFunds);
                               
                               for (final f in festivals) {
@@ -745,10 +780,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _buildGlobalBudgetCard() {
     return StreamBuilder<List<FestivalFundModel>>(
-      stream: _financeService.getAllFestivalFundsStream(_selectedYear),
+      stream: _yearFundsStream.stream,
       builder: (context, fundsSnapshot) {
         return StreamBuilder<List<FestivalBillModel>>(
-          stream: _financeService.getAllBillsStream(_selectedYear),
+          stream: _yearBillsStream.stream,
           builder: (context, billsSnapshot) {
             if (fundsSnapshot.connectionState == ConnectionState.waiting ||
                 billsSnapshot.connectionState == ConnectionState.waiting) {
@@ -800,11 +835,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     );
                   }).toList(),
                   onChanged: (newYear) {
-                    if (newYear != null) {
-                      setState(() {
-                        _selectedYear = newYear;
-                      });
-                    }
+                    if (newYear != null) _selectYear(newYear);
                   },
                 ),
               ),
@@ -868,7 +899,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           // 2. Festivals List or Empty/Clone State
           Expanded(
             child: StreamBuilder<List<FestivalModel>>(
-              stream: _financeService.getFestivalsStream(_selectedYear),
+              stream: _festivalsStream.stream,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
                   return Center(child: Text('Error loading festivals: ${snapshot.error}'));
@@ -1088,7 +1119,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           // Only show FABs if user is Admin
           if (user.isAdmin) {
             return StreamBuilder<List<FestivalModel>>(
-              stream: _financeService.getFestivalsStream(_selectedYear),
+              stream: _festivalsStream.stream,
               builder: (context, festSnapshot) {
                 if (festSnapshot.connectionState == ConnectionState.waiting) {
                   // Do not show any FAB buttons while the dashboard is loading

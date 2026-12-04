@@ -15,6 +15,8 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   final UserService _userService = UserService();
+  // Created once, not in build() (CONVENTIONS §12, T08).
+  late final Stream<AdminTransferModel?> _pendingTransferStream = _userService.getPendingAdminTransferStream();
   bool _isPrompting = false;
   BuildContext? _dialogContext;
 
@@ -104,7 +106,7 @@ class _MainShellState extends State<MainShell> {
 
     return Scaffold(
       body: StreamBuilder<AdminTransferModel?>(
-        stream: _userService.getPendingAdminTransferStream(),
+        stream: _pendingTransferStream,
         builder: (context, snapshot) {
           final transfer = snapshot.data;
           if (transfer != null && currentUid.isNotEmpty) {

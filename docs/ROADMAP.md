@@ -13,7 +13,7 @@ Each session ticks its row, fills in the date, and adds any console or laptop ac
 | T05 | [Online-only saves & offline viewing](tasks/T05-online-only-and-offline-view.md) | T04 | `task/t05-offline` | ✅ | 2026-12-04 |
 | T06 | [Quick fixes](tasks/T06-quick-fixes.md) | T05 | `task/t06-quick-fixes` | ✅ | 2026-12-04 |
 | T07 | [To-do per-item updates & memories limit](tasks/T07-todos-and-memories.md) | T06 | `task/t07-todos-memories` | ✅ | 2026-12-04 |
-| T08 | [Read-cost fixes & index file](tasks/T08-read-costs-and-indexes.md) | T07 | `task/t08-read-costs` | ☐ | |
+| T08 | [Read-cost fixes & index file](tasks/T08-read-costs-and-indexes.md) | T07 | `task/t08-read-costs` | ✅ | 2026-12-04 |
 | T09 | [Trash overhaul](tasks/T09-trash-overhaul.md) | T08 | `task/t09-trash` | ☐ | |
 | T10 | [Festival locking](tasks/T10-festival-locking.md) | T09 | `task/t10-locking` | ☐ | |
 | T11 | [Split large files](tasks/T11-split-large-files.md) | T10 | `task/t11-split-files` | ☐ | |

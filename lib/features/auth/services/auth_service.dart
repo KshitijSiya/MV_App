@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:mv_app/core/services/firestore_writer.dart';
 
 class AuthService {
   // Instance of FirebaseAuth and Firestore
@@ -65,46 +66,37 @@ class AuthService {
         password: password,
       );
 
-      // 2. Check if username is already taken across users collection
+      // 2. Claim the username and create the profile in ONE transaction
+      //    (T08, D4): the `usernames/{lower}` registry decides. If two people
+      //    sign up with the same name at the same moment, only one wins.
       try {
-        final existingUsers = await _firestore.collection('users').get();
-        final isTaken = existingUsers.docs.any((doc) {
-          if (doc.id == userCredential.user?.uid) return false;
-          final existingName = (doc.data()['username'] as String?)?.trim().toLowerCase() ?? '';
-          return existingName == cleanUsernameLower;
-        });
-
-        if (isTaken) {
-          // Rollback: delete the newly created auth user since username is already claimed
-          await userCredential.user?.delete();
-          throw Exception('username-already-in-use');
-        }
-
-        // 3. Write user document and claim username in 'usernames' registry
-        final batch = _firestore.batch();
-        final userRef = _firestore.collection('users').doc(userCredential.user!.uid);
+        final uid = userCredential.user!.uid;
+        final userRef = _firestore.collection('users').doc(uid);
         final usernameRef = _firestore.collection('usernames').doc(cleanUsernameLower);
 
-        batch.set(userRef, {
-          'uid': userCredential.user!.uid,
-          'email': cleanEmail,
-          'username': cleanUsername,
-          'role': 'Viewer', // Assign default 'Viewer' role
-          'createdAt': FieldValue.serverTimestamp(),
-          'preferences': {
-            'darkMode': false,
-          },
+        await runWriteTransaction<void>(_firestore, (tx, w) async {
+          final claimed = await tx.get(usernameRef);
+          if (claimed.exists) {
+            throw Exception('username-already-in-use');
+          }
+          w.set(userRef, {
+            'uid': uid,
+            'email': cleanEmail,
+            'username': cleanUsername,
+            'role': 'Viewer', // Assign default 'Viewer' role
+            'createdAt': FieldValue.serverTimestamp(),
+            'preferences': {
+              'darkMode': false,
+            },
+          });
+          w.set(usernameRef, {
+            'uid': uid,
+            'username': cleanUsername,
+            'createdAt': FieldValue.serverTimestamp(),
+          });
         });
 
-        batch.set(usernameRef, {
-          'uid': userCredential.user!.uid,
-          'username': cleanUsername,
-          'createdAt': FieldValue.serverTimestamp(),
-        });
-
-        await batch.commit();
-
-        // 4. Send email verification
+        // 3. Send email verification
         try {
           await userCredential.user?.sendEmailVerification();
         } catch (emailErr) {
@@ -113,11 +105,11 @@ class AuthService {
 
         return userCredential;
       } catch (firestoreError) {
-        // If anything fails during document creation or uniqueness check, clean up auth account
-        if (firestoreError.toString().contains('username-already-in-use')) {
-          rethrow;
-        }
-        await userCredential.user?.delete();
+        // Username taken, or the profile couldn't be saved: remove the new
+        // Auth account so the email can be used again.
+        try {
+          await userCredential.user?.delete();
+        } catch (_) {}
         rethrow;
       }
     } on FirebaseAuthException catch (e) {

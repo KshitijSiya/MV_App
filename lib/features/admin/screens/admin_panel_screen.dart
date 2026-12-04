@@ -21,6 +21,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with SingleTickerPr
   late TabController _tabController;
   final UserService _userService = UserService();
   final FinanceService _financeService = FinanceService();
+
+  // Created once, not in build() (CONVENTIONS §12, T08).
+  late final Stream<List<UserModel>> _usersStream = _userService.getAllUsersStream();
+  late final Stream<AdminTransferModel?> _pendingTransferStream = _userService.getPendingAdminTransferStream();
   final NumberFormat _currencyFormat = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
   CurrentUserProvider? _currentUser;
   bool _leaving = false;
@@ -261,7 +265,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with SingleTickerPr
   // --- 1. USERS TAB ---
   Widget _buildUsersTab() {
     return StreamBuilder<List<UserModel>>(
-      stream: _userService.getAllUsersStream(),
+      stream: _usersStream,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator());
@@ -333,7 +337,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with SingleTickerPr
 
             // Pending Transfer Banner
             StreamBuilder<AdminTransferModel?>(
-              stream: _userService.getPendingAdminTransferStream(),
+              stream: _pendingTransferStream,
               builder: (context, transferSnap) {
                 final transfer = transferSnap.data;
                 if (transfer == null) return const SizedBox.shrink();

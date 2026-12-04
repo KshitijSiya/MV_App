@@ -81,7 +81,10 @@ class FinanceService {
     required String newName,
     String? iconName,
   }) async {
-    final Map<String, dynamic> data = {'name': newName};
+    final Map<String, dynamic> data = {
+      'name': newName,
+      'nameLower': FestivalModel.nameLowerOf(newName),
+    };
     if (iconName != null) {
       data['iconName'] = iconName;
     }
@@ -136,30 +139,34 @@ class FinanceService {
   }
   // --- End of Festival Methods ---
 
+  /// This year's receipts across all festivals, filtered on the server
+  /// (index: bills collection-group isDeleted + year, T08).
   Stream<List<FestivalBillModel>> getAllBillsStream(int year) {
     return _firestore
         .collectionGroup('bills')
-        // Removed where filters to avoid requiring a composite index in Firebase Console
+        .where('year', isEqualTo: year)
+        .where('isDeleted', isEqualTo: false)
         .snapshots()
         .map((snapshot) {
       return snapshot.docs
           .where((doc) => doc.reference.path.startsWith('festivals/'))
           .map((doc) => FestivalBillModel.fromFirestore(doc))
-          .where((bill) => bill.year == year && !bill.isDeleted)
           .toList();
     });
   }
 
+  /// This year's collections across all festivals, filtered on the server
+  /// (index: funds collection-group isDeleted + year, T08).
   Stream<List<FestivalFundModel>> getAllFestivalFundsStream(int year) {
     return _firestore
         .collectionGroup('funds')
-        // Removed where filters to avoid requiring a composite index in Firebase Console
+        .where('year', isEqualTo: year)
+        .where('isDeleted', isEqualTo: false)
         .snapshots()
         .map((snapshot) {
       return snapshot.docs
           .where((doc) => doc.reference.path.startsWith('festivals/'))
           .map((doc) => FestivalFundModel.fromFirestore(doc))
-          .where((fund) => fund.year == year && !fund.isDeleted)
           .toList();
     });
   }
@@ -174,18 +181,15 @@ class FinanceService {
         .map((doc) => FestivalModel.fromFirestore(doc));
   }
 
+  /// Festivals with the same name (any capitalisation) in every year. Uses
+  /// the stored `nameLower` field, so only matching festivals are read (T08).
   Stream<List<FestivalModel>> getSameNamedFestivalsStream(String name) {
-    final lowerName = name.toLowerCase();
     return _firestore
         .collection('festivals')
+        .where('nameLower', isEqualTo: FestivalModel.nameLowerOf(name))
         .where('isDeleted', isEqualTo: false)
         .snapshots()
-        .map((snapshot) {
-      return snapshot.docs
-          .map((doc) => FestivalModel.fromFirestore(doc))
-          .where((f) => f.name.toLowerCase() == lowerName)
-          .toList();
-    });
+        .map((snapshot) => snapshot.docs.map((doc) => FestivalModel.fromFirestore(doc)).toList());
   }
 
   Stream<List<FestivalBillModel>> getFestivalBillsStream(String festivalId) {

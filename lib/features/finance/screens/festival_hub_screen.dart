@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -39,6 +41,21 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
   FestivalModel? _currentFestival;
   List<FestivalModel> _allFestivalYears = [];
   bool _isLoadingYears = true;
+
+  // Same-name festivals in other years: one listener, kept while the name
+  // stays the same and cancelled in dispose() (T08).
+  StreamSubscription<List<FestivalModel>>? _sameNameSub;
+  String? _sameNameKey;
+
+  // Receipts and collections of the open festival: created when the festival
+  // changes, never in build() (CONVENTIONS §12, T08).
+  late Stream<List<FestivalBillModel>> _billsStream;
+  late Stream<List<FestivalFundModel>> _fundsStream;
+
+  void _openFestivalStreams() {
+    _billsStream = _financeService.getFestivalBillsStream(_currentFestivalId);
+    _fundsStream = _financeService.getFestivalFundsStream(_currentFestivalId);
+  }
   int _financeSegmentIndex = 0;
 
   @override
@@ -46,17 +63,20 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
     _currentFestivalId = widget.festivalId;
+    _openFestivalStreams();
     _loadFestivalAndYears();
   }
 
   @override
   void dispose() {
+    _sameNameSub?.cancel();
     _tabController.dispose();
     super.dispose();
   }
 
   void _loadFestivalAndYears() async {
     final fest = await _financeService.getFestivalStream(_currentFestivalId).first;
+    if (!mounted) return;
     final int requiredTabLength = fest.type == 'advanced' ? 3 : 2;
 
     if (_tabController.length != requiredTabLength) {
@@ -68,7 +88,11 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
       _currentFestival = fest;
     });
 
-    _financeService.getSameNamedFestivalsStream(fest.name).listen((list) {
+    final key = FestivalModel.nameLowerOf(fest.name);
+    if (_sameNameSub != null && _sameNameKey == key) return;
+    await _sameNameSub?.cancel();
+    _sameNameKey = key;
+    _sameNameSub = _financeService.getSameNamedFestivalsStream(fest.name).listen((list) {
       if (mounted) {
         setState(() {
           _allFestivalYears = list;
@@ -560,10 +584,10 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
     const isReadOnly = false; 
 
     return StreamBuilder<List<FestivalBillModel>>(
-      stream: _financeService.getFestivalBillsStream(_currentFestivalId),
+      stream: _billsStream,
       builder: (context, billsSnapshot) {
         return StreamBuilder<List<FestivalFundModel>>(
-          stream: _financeService.getFestivalFundsStream(_currentFestivalId),
+          stream: _fundsStream,
           builder: (context, fundsSnapshot) {
             final bills = billsSnapshot.data ?? [];
             final funds = fundsSnapshot.data ?? [];
@@ -578,7 +602,11 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                     Text(festival.name),
                     const SizedBox(width: 8),
                     // Year Selector for SAME named festival
-                    if (!_isLoadingYears && _allFestivalYears.length > 1)
+                    // (Needs the current festival in the list: festivals
+                    // without `nameLower` are missing until the backfill.)
+                    if (!_isLoadingYears &&
+                        _allFestivalYears.length > 1 &&
+                        _allFestivalYears.any((f) => f.id == _currentFestivalId))
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                         decoration: BoxDecoration(
@@ -605,6 +633,7 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                               if (newId != null) {
                                 setState(() {
                                   _currentFestivalId = newId;
+                                  _openFestivalStreams();
                                   _loadFestivalAndYears();
                                 });
                               }

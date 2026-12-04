@@ -23,6 +23,8 @@ class MemberDirectoryScreen extends StatefulWidget {
 class _MemberDirectoryScreenState extends State<MemberDirectoryScreen> {
   final HubService _hubService = HubService();
   final UserService _userService = UserService();
+  // Created once, not in build() (CONVENTIONS §12, T08).
+  late final _contactsStream = _hubService.getMemberContactsStream();
   String _searchQuery = '';
 
   static const List<String> _designations = [
@@ -361,7 +363,7 @@ class _MemberDirectoryScreenState extends State<MemberDirectoryScreen> {
             ),
           ),
           body: StreamBuilder<List<MemberContactModel>>(
-            stream: _hubService.getMemberContactsStream(),
+            stream: _contactsStream,
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
                 return const Center(child: CircularProgressIndicator());

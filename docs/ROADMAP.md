@@ -65,3 +65,4 @@ Each session adds a line here when the owner does something outside the code (Fi
 | 2026-12 | (review) | Deleted the 4 old v2 composite indexes; kept `bills` collection-group (isDeleted, year). |
 | 2026-12-04 | T01 | Generated the service-account key (kept outside the repo, path in user env var `MV_SA_KEY`). First backup taken (270 documents), dry-run restore checked, folder copied to private Google Drive. |
 | 2026-12-04 | T02 | `usernames` count (17) equals `users` count (17), checked in the 2026-12-04 backup, so the start-up username sync was removed. |
+| 2026-12-04 | T08 | Deployed `firestore.indexes.json` (`bills` + `funds` collection-group, both Enabled; nothing deleted). Ran `tools/backfill/name_lower.js --confirm` (4 festivals updated; re-run shows nothing to do). App checks passed in debug. |

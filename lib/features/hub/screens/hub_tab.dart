@@ -299,68 +299,42 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
     );
   }
 
-  void _toggleTodoItem(TodoGroupModel group, TodoItemModel item) {
-    final currentUserName = context.read<CurrentUserProvider>().username;
-    final newIsDone = !item.isDone;
-    final updatedItems = group.items.map((i) {
-      if (i.id == item.id) {
-        return TodoItemModel(
-          id: i.id,
-          text: i.text,
-          isDone: newIsDone,
-          createdBy: i.createdBy,
-          creatorName: i.creatorName,
-          completedByName: newIsDone ? currentUserName : '',
-          createdAt: i.createdAt,
-        );
-      }
-      return i;
-    }).toList();
+  // To-do changes touch only the items they change (T07, D30): tap to tick,
+  // no undo, no confirmation. Usernames come from the provider (no reads).
 
+  void _toggleTodoItem(TodoGroupModel group, TodoItemModel item) {
     runSafeSave(
       context,
-      () => _hubService.updateTodoGroupItems(
+      () => _hubService.setTodoItemDone(
         festivalId: widget.festival.id,
         groupId: group.id,
-        items: updatedItems,
+        itemId: item.id,
+        isDone: !item.isDone,
+        username: context.read<CurrentUserProvider>().username,
       ),
     );
   }
 
   void _toggleEntireGroup(TodoGroupModel group, bool canCheck) {
     if (!canCheck) return;
-    final currentUserName = context.read<CurrentUserProvider>().username;
-    final newIsDone = !group.isAllDone;
-    final updatedItems = group.items.map((i) {
-      return TodoItemModel(
-        id: i.id,
-        text: i.text,
-        isDone: newIsDone,
-        createdBy: i.createdBy,
-        creatorName: i.creatorName,
-        completedByName: newIsDone ? currentUserName : '',
-        createdAt: i.createdAt,
-      );
-    }).toList();
-
     runSafeSave(
       context,
-      () => _hubService.updateTodoGroupItems(
+      () => _hubService.setAllTodoItemsDone(
         festivalId: widget.festival.id,
         groupId: group.id,
-        items: updatedItems,
+        isDone: !group.isAllDone,
+        username: context.read<CurrentUserProvider>().username,
       ),
     );
   }
 
   void _removeTodoItem(TodoGroupModel group, TodoItemModel item) {
-    final updatedItems = group.items.where((i) => i.id != item.id).toList();
     runSafeSave(
       context,
-      () => _hubService.updateTodoGroupItems(
+      () => _hubService.removeTodoItem(
         festivalId: widget.festival.id,
         groupId: group.id,
-        items: updatedItems,
+        itemId: item.id,
       ),
     );
   }
@@ -417,12 +391,14 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
                   .map((e) => e.length > AppLimits.maxNameLength ? e.substring(0, AppLimits.maxNameLength) : e)
                   .toList();
 
+              var order = 0;
               final newItems = rawItems.map((text) => TodoItemModel(
-                id: DateTime.now().millisecondsSinceEpoch.toString() + '_' + text.hashCode.toString(),
+                id: _hubService.newTodoItemId(),
                 text: text,
                 createdBy: user.uidOrEmpty,
                 creatorName: userName,
-                createdAt: DateTime.now(),
+                createdAt: DateTime.now(), // not stored: server time is written
+                order: order++,
               )).toList();
 
               final ok = await runSafeSave(
@@ -483,22 +459,14 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
                   .map((e) => e.length > AppLimits.maxNameLength ? e.substring(0, AppLimits.maxNameLength) : e)
                   .toList();
               
-              final newItems = rawItems.map((text) => TodoItemModel(
-                id: DateTime.now().millisecondsSinceEpoch.toString() + '_' + text.hashCode.toString(),
-                text: text,
-                createdBy: user.uidOrEmpty,
-                creatorName: userName,
-                createdAt: DateTime.now(),
-              )).toList();
-
-              final updatedItems = [...group.items, ...newItems];
-
               final ok = await runSafeSave(
                 ctx,
-                () => _hubService.updateTodoGroupItems(
+                () => _hubService.addTodoItems(
                   festivalId: widget.festival.id,
                   groupId: group.id,
-                  items: updatedItems,
+                  texts: rawItems,
+                  createdBy: user.uidOrEmpty,
+                  creatorName: userName,
                 ),
               );
               if (ok && ctx.mounted) Navigator.pop(ctx);
@@ -966,7 +934,7 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
     if (!canAdd) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Maximum memory photos allowed per festival reached')),
+          const SnackBar(content: Text(HubService.memoryLimitMessage)),
         );
       }
       return;
@@ -1017,6 +985,19 @@ class _HubTabState extends State<HubTab> with AutomaticKeepAliveClientMixin {
     );
 
     try {
+      // Check the limit again right before uploading (someone may have added
+      // a photo while this one was being picked), so a full festival never
+      // uploads anything (T07, D31). The save's transaction is the real check.
+      if (!await _hubService.canAddMemory(widget.festival.id)) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text(HubService.memoryLimitMessage)),
+          );
+        }
+        return;
+      }
+      if (!mounted) return;
+
       // Photo first, as its own step, then the Firestore save (CONVENTIONS §1).
       final imageUrl = await runSafeUpload(
         context,

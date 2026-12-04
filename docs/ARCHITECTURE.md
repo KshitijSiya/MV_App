@@ -48,10 +48,12 @@ festivals/{festivalId}
 
   festivals/{id}/notes/{noteId}         # title, content, createdBy, creatorName, createdAt, updatedAt
   festivals/{id}/todos/{groupId}        # title, createdBy, creatorName, createdAt,
-                                        # items: ARRAY of {text,isDone,createdBy,creatorName,completedByName,createdAt}
-                                        # [T07] items becomes a MAP keyed by item id, with an `order` field
-  festivals/{id}/memories/{memoryId}    # imageUrl, caption, createdBy, creatorName, createdAt
-                                        # [T07] fixed ids: slot1, slot2
+                                        # items: MAP keyed by item id (T07) →
+                                        #   {text,isDone,createdBy,creatorName,completedByName,createdAt (server),order}
+                                        # old groups may still hold an ARRAY: read as ids l0,l1… and converted
+                                        # to the map on their first change (HubService._todoItemsWrite)
+  festivals/{id}/memories/{slotN}       # imageUrl, caption, createdBy, creatorName, createdAt
+                                        # fixed ids slot1, slot2 (T07, D31); older auto-id docs still read and count
 
 vendors/{vendorId}                      # global vendor directory: name, phone, notes, createdBy, creatorName, createdAt
 member_contacts/{id}                    # committee/resident directory (Admin edits):
@@ -67,7 +69,6 @@ Old v2 collections (`bill_categories`, top-level `funds`, `bill_logs`, `shopping
 
 ### Times and atomic writes (from T04)
 - Every stored time (`createdAt`, `updatedAt`, `deletedAt`, log `timestamp`, `lastActivityAt`, sign-up times, the admin-transfer `timestamp`) is `FieldValue.serverTimestamp()`. Models read times with `readTime` (`core/utils/firestore_time.dart`): a pending server time shows as "now" until the server value arrives.
-  - Exception until T07: to-do **item** `createdAt` inside the `items` array (Firestore can't put server times in arrays).
   - User-chosen dates (`receiptDate`, `dateReceived`) stay normal dates. `dateReceived` is picked in the collection/refund dialog (default today, no future; T06, D9).
 - Every money change is **one transaction**: the change, its log entry and `festivals/{id}.lastActivityAt` (`FinanceService.queue*` methods + `core/services/firestore_writer.dart`). The `queue*` methods take a `FirestoreWriter`; `commitWrites` runs them in a transaction (T05).
 - **Every app write is a transaction** (from T05): `commitWrites(firestore, (w) {...})` for write-only saves, `runWriteTransaction(firestore, (tx, w) async {...})` when the save reads first (`tx.get` before any write). Queries can't run inside a transaction, so a save that needs a query (pin, delete festival) reads it from the server first. Exceptions: sign-up (Auth + one batch, needs the network anyway) and the theme preference (`ThemeProvider`, harmless and idempotent if it syncs later).
@@ -127,6 +128,10 @@ Dialog with amount, refund switch, received from / refunded to, handled by, **da
 - **Lock (Admin):** summary dialog, warns about unsettled money, sets `isLocked` + festival log.
 - **Unlock (Admin):** type the festival's name + a reason → `isLocked:false`, `unlockedAt` + festival log.
 - While locked, every write inside the festival is blocked, both in the UI and (T12) in the rules.
+
+### To-dos and memories (from T07)
+- **To-dos (D30):** every change is a transaction that reads the group and writes only what changed: a tick sets `items.<id>.isDone` + `completedByName`; adding sets `items.<newId>` with `order` = max + 1; removing deletes `items.<id>`; renaming sets `title`. A whole-group tick sets every item. So two people changing different items never overwrite each other. No undo, no confirmation. The username comes from `CurrentUserProvider` (no reads per tick).
+- **Memories (D31):** adding reads the slot docs (`slot1`, `slot2`) in a transaction and writes the first free one; full → "Memory limit reached (2 photos)." The limit is also checked (one server read) before picking and again before uploading, so a full festival uploads nothing. Deleting a memory deletes its slot doc, which frees it.
 
 ### Admin transfer (exists)
 1. The Admin picks a Member → writes `app_config/admin_transfer`.

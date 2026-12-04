@@ -7,6 +7,7 @@ import 'package:mv_app/core/providers/current_user_provider.dart';
 import 'package:mv_app/core/services/safe_save.dart';
 import 'package:mv_app/core/widgets/async_action_button.dart';
 import 'package:mv_app/core/widgets/budget_summary_card.dart';
+import 'package:mv_app/core/widgets/date_picker_field.dart';
 import 'package:mv_app/core/widgets/online_only.dart';
 import 'package:mv_app/features/finance/utils/budget.dart';
 import 'package:mv_app/features/finance/models/festival_model.dart';
@@ -86,6 +87,10 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
     final TextEditingController handledByController = TextEditingController();
     bool isRefund = false;
     bool isLoading = false;
+    // The date the money actually changed hands (D9): default today, no future.
+    DateTime dateReceived = DateTime.now();
+    String? amountError;
+    String? nameError;
 
     showDialog(
       context: context,
@@ -100,14 +105,19 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                   children: [
                     TextField(
                       controller: amountController,
+                      onChanged: (_) {
+                        if (amountError != null) setDialogState(() => amountError = null);
+                      },
                       decoration: InputDecoration(
                         labelText: isRefund ? 'Refund Amount (₹)' : 'Amount (₹)',
+                        errorText: amountError,
                         suffixIcon: isRefund && currentCashBalance > 0
                             ? IconButton(
                                 icon: const Icon(Icons.bolt, color: Colors.amber),
                                 tooltip: 'Autofill remaining balance',
                                 onPressed: () {
                                   amountController.text = currentCashBalance.toString();
+                                  setDialogState(() => amountError = null);
                                 },
                               )
                             : null,
@@ -132,8 +142,12 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                     const SizedBox(height: 8),
                     TextField(
                       controller: receivedFromController,
+                      onChanged: (_) {
+                        if (nameError != null) setDialogState(() => nameError = null);
+                      },
                       decoration: InputDecoration(
                         labelText: isRefund ? 'Refunded To' : 'Received From',
+                        errorText: nameError,
                       ),
                       inputFormatters: [LengthLimitingTextInputFormatter(AppLimits.maxNameLength)],
                     ),
@@ -142,6 +156,13 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                       controller: handledByController,
                       decoration: const InputDecoration(labelText: 'Handled By'),
                       inputFormatters: [LengthLimitingTextInputFormatter(AppLimits.maxNameLength)],
+                    ),
+                    const SizedBox(height: 12),
+                    DatePickerField(
+                      label: isRefund ? 'Date Refunded' : 'Date Received',
+                      initialDate: dateReceived,
+                      enabled: !isLoading,
+                      onChanged: (picked) => setDialogState(() => dateReceived = picked),
                     ),
                   ],
                 ),
@@ -155,15 +176,16 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                   onPressed: isLoading
                       ? null
                       : () async {
+                          // Inline messages for empty fields (CONVENTIONS §2).
                           final rawAmount = int.tryParse(amountController.text) ?? 0;
-                          if (rawAmount <= 0 || receivedFromController.text.trim().isEmpty) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(rawAmount <= 0
-                                    ? 'Please enter an amount.'
-                                    : (isRefund ? 'Please enter who it was refunded to.' : 'Please enter who it was received from.')),
-                              ),
-                            );
+                          final hasName = receivedFromController.text.trim().isNotEmpty;
+                          if (rawAmount <= 0 || !hasName) {
+                            setDialogState(() {
+                              amountError = rawAmount <= 0 ? 'Enter an amount' : null;
+                              nameError = hasName
+                                  ? null
+                                  : (isRefund ? 'Enter who it was refunded to' : 'Enter who it was received from');
+                            });
                             return;
                           }
 
@@ -182,7 +204,7 @@ class _FestivalHubScreenState extends State<FestivalHubScreen> with SingleTicker
                               id: '',
                               festivalId: _currentFestivalId,
                               amount: finalAmount,
-                              dateReceived: DateTime.now(),
+                              dateReceived: dateReceived,
                               year: _currentFestival!.year,
                               createdBy: uid,
                               createdAt: DateTime.now(),

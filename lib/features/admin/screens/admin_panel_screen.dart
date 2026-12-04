@@ -419,7 +419,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with SingleTickerPr
                                 ),
                                 if (isAdmin) ...[
                                   const SizedBox(width: 6),
-                                  const Text('👑', style: TextStyle(fontSize: 14)),
+                                  const Icon(Icons.workspace_premium, size: 16, color: Colors.amber),
                                 ],
                               ],
                             ),

@@ -1,11 +1,11 @@
 {
-    "name": "mv_app",
-    "short_name": "mv_app",
+    "name": "MV Sync",
+    "short_name": "MV Sync",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#006A71",
+    "background_color": "#0F172A",
     "theme_color": "#006A71",
-    "description": "A new Flutter project.",
+    "description": "MV Sync — festival funds, receipts and records for our society committee.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

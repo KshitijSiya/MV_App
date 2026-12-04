@@ -175,8 +175,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 name: nameController.text.trim(),
                                 year: _selectedYear,
                                 type: 'simple',
-                                startDate: DateTime.now(),
-                                endDate: DateTime.now().add(const Duration(days: 7)),
                                 createdBy: uid,
                                 iconName: selectedIcon,
                               ),
@@ -435,30 +433,48 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       : () async {
                           final uid = context.read<CurrentUserProvider>().uid;
                           if (uid == null) return;
+
+                          // Skip any name that already exists this year (or twice in
+                          // the selection), case-insensitive.
+                          final existing = currentFestivals.map((f) => f.name.toLowerCase()).toSet();
+                          final toClone = <FestivalModel>[];
+                          for (final oldFest in selectedToClone) {
+                            if (existing.add(oldFest.name.toLowerCase())) toClone.add(oldFest);
+                          }
+                          final skipped = selectedToClone.length - toClone.length;
+
+                          if (toClone.isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                              content: Text(skipped == 1
+                                  ? 'Nothing cloned: that festival already exists in $_selectedYear.'
+                                  : 'Nothing cloned: all $skipped festivals already exist in $_selectedYear.'),
+                            ));
+                            return;
+                          }
+
                           setDialogState(() {
                             isCloning = true;
                           });
 
+                          final cloned = toClone.length;
+                          final summary = StringBuffer(
+                              'Cloned $cloned ${cloned == 1 ? 'festival' : 'festivals'}');
+                          if (skipped > 0) {
+                            summary.write(', skipped $skipped that already ${skipped == 1 ? 'exists' : 'exist'}');
+                          }
+                          summary.write('.');
+
                           bool ok = false;
                           try {
-                            ok = await runSafeSave(context, () async {
-                              for (var oldFest in selectedToClone) {
-                                // Skip if festival with the exact same name already exists in current year
-                                if (currentFestivals.any((f) => f.name.toLowerCase() == oldFest.name.toLowerCase())) {
-                                  continue;
-                                }
-
-                                await _financeService.addFestival(
-                                  name: oldFest.name,
-                                  year: _selectedYear,
-                                  type: oldFest.type,
-                                  // Default dates starting today for 7 days
-                                  startDate: DateTime.now(),
-                                  endDate: DateTime.now().add(const Duration(days: 7)),
-                                  createdBy: uid,
-                                );
-                              }
-                            });
+                            ok = await runSafeSave(
+                              context,
+                              () => _financeService.cloneFestivals(
+                                sources: toClone,
+                                year: _selectedYear,
+                                createdBy: uid,
+                              ),
+                              successMessage: summary.toString(),
+                            );
                           } finally {
                             if (ctx.mounted) setDialogState(() => isCloning = false);
                           }
@@ -880,11 +896,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   }
                 }
 
-                // Sort pinned festivals to the top, then recent festivals first (newest to oldest)
+                // Pinned festival on top, then oldest-created → newest (D16).
                 festivals.sort((a, b) {
                   if (a.isPinned && !b.isPinned) return -1;
                   if (!a.isPinned && b.isPinned) return 1;
-                  return b.startDate.compareTo(a.startDate);
+                  return a.createdAt.compareTo(b.createdAt);
                 });
 
                 // EMPTY STATE

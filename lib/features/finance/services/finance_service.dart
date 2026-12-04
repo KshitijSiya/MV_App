@@ -28,27 +28,53 @@ class FinanceService {
     required String name,
     required int year,
     required String type,
-    required DateTime startDate,
-    required DateTime endDate,
     required String createdBy,
     String iconName = 'event',
-  }) async {
+  }) =>
+      commitWrites(_firestore, (w) => _queueAddFestival(w,
+          name: name, year: year, type: type, createdBy: createdBy, iconName: iconName));
+
+  void _queueAddFestival(
+    FirestoreWriter w, {
+    required String name,
+    required int year,
+    required String type,
+    required String createdBy,
+    required String iconName,
+  }) {
     final docRef = _firestore.collection('festivals').doc();
     final festival = FestivalModel(
       id: docRef.id,
       name: name,
       year: year,
       type: type,
-      startDate: startDate,
-      endDate: endDate,
       isDeleted: false,
       createdBy: createdBy,
       createdAt: DateTime.now(), // not stored: toCreateMap uses server time
       iconName: iconName,
       isPinned: false,
     );
-    await commitWrites(_firestore, (w) => w.set(docRef, festival.toCreateMap()));
+    w.set(docRef, festival.toCreateMap());
   }
+
+  /// Clones [sources] into [year] in ONE transaction (D18): each clone gets
+  /// the name, icon and type only. Nothing inside a festival is copied, and
+  /// it starts unpinned. The caller removes names that already exist.
+  Future<void> cloneFestivals({
+    required List<FestivalModel> sources,
+    required int year,
+    required String createdBy,
+  }) =>
+      commitWrites(_firestore, (w) {
+        for (final source in sources) {
+          _queueAddFestival(w,
+              name: source.name,
+              year: year,
+              type: source.type,
+              createdBy: createdBy,
+              iconName: source.iconName);
+        }
+      });
 
   Future<void> updateFestival({
     required String festivalId,

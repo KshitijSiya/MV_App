@@ -7,8 +7,11 @@ class FestivalModel {
   final String name;
   final int year;
   final String type; // 'simple' or 'advanced'
-  final DateTime startDate;
-  final DateTime endDate;
+
+  /// Old hidden fields (D17): no longer written, only read from old festivals.
+  /// Nothing uses them; null for festivals created from v3.9.
+  final DateTime? startDate;
+  final DateTime? endDate;
   final bool isDeleted;
   final String createdBy;
   final DateTime createdAt;
@@ -23,8 +26,8 @@ class FestivalModel {
     required this.name,
     required this.year,
     required this.type,
-    required this.startDate,
-    required this.endDate,
+    this.startDate,
+    this.endDate,
     this.isDeleted = false,
     required this.createdBy,
     required this.createdAt,
@@ -40,8 +43,6 @@ class FestivalModel {
       'name': name,
       'year': year,
       'type': type,
-      'startDate': Timestamp.fromDate(startDate),
-      'endDate': Timestamp.fromDate(endDate),
       'isDeleted': isDeleted,
       'createdBy': createdBy,
       'createdAt': FieldValue.serverTimestamp(),
@@ -58,8 +59,8 @@ class FestivalModel {
       name: data['name'] ?? '',
       year: data['year'] ?? 0,
       type: data['type'] ?? 'simple',
-      startDate: readTime(data['startDate']),
-      endDate: readTime(data['endDate'], fallback: DateTime.now().add(const Duration(days: 7))),
+      startDate: readTimeOrNull(data['startDate']),
+      endDate: readTimeOrNull(data['endDate']),
       isDeleted: data['isDeleted'] ?? false,
       createdBy: data['createdBy'] ?? '',
       createdAt: readTime(data['createdAt']),

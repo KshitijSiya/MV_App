@@ -38,7 +38,7 @@ class _MainShellState extends State<MainShell> {
                 ],
               ),
               content: Text(
-                '👑 ${transfer.fromUsername} wants to transfer Admin ownership of MV Sync to you.\n\n'
+                '${transfer.fromUsername} wants to transfer Admin ownership of MV Sync to you.\n\n'
                 'If you accept, you will become the sole Admin and gain full control over society finances, user roles, and settings.',
               ),
               actions: [
@@ -64,7 +64,7 @@ class _MainShellState extends State<MainShell> {
                         newAdminUid: transfer.toUid,
                         oldAdminUid: transfer.fromUid,
                       ),
-                      successMessage: '🎉 Congratulations! You are now the Admin.',
+                      successMessage: 'Congratulations! You are now the Admin.',
                     );
                   },
                   child: const Text('Accept & Become Admin'),

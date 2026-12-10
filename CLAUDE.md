@@ -52,6 +52,7 @@ The app ships as an Android APK (shared over WhatsApp) and a website (`mvmm-app.
 3. `docs/ARCHITECTURE.md`: the database layout and main flows.
 4. `docs/ROADMAP.md`: task order and status.
 5. `docs/FUTURE.md`: parked ideas. Don't build them unless asked.
+6. `docs/TESTING.md`: the pre-release test checklist (emulator with seeded test data, then live). Update it when a task adds something testable.
 
 ## How to run a task (the user says "Do task Txx")
 1. Read `docs/tasks/Txx-*.md` fully, then check in `docs/ROADMAP.md` that its prerequisite tasks are ✅. If not, stop and tell the user.

@@ -53,22 +53,21 @@ knowing). It prints ids only. Exit code 2 when anything is blocking.
 ## Click-through on the emulator
 
 Runs the real app (debug build) against local emulators with these rules, so nothing touches the live data.
-Use three PowerShell windows, from the repo folder:
+The full steps, the seeded test festivals and what to check are in **`docs/TESTING.md`** (Part A). In short,
+three PowerShell windows from the repo folder:
 
-1. Emulators (Firestore + Auth, using `firestore.rules`; UI at http://localhost:4000):
-   ```powershell
-   firebase emulators:start --only firestore,auth --project mvmm-app
-   ```
-2. Test accounts and sample data (once the emulators are up; data is lost when they stop):
-   ```powershell
-   $env:FIRESTORE_EMULATOR_HOST="127.0.0.1:8080"; $env:FIREBASE_AUTH_EMULATOR_HOST="127.0.0.1:9099"; node tools/rules-tests/emulator_seed.js
-   ```
-   Accounts (emulator only): `admin@test.local`, `member@test.local`, `member2@test.local`, `viewer@test.local`,
-   password `test1234`. Festivals: "Demo Ganesh" (open) and "Demo Holi (locked)", in the current year.
-3. The app, pointed at the emulators (debug builds only; `USE_EMULATOR` is ignored in release builds):
-   ```powershell
-   flutter run -d chrome --dart-define=USE_EMULATOR=true
-   ```
+```powershell
+firebase emulators:start --only firestore,auth --project mvmm-app
+```
+```powershell
+$env:FIRESTORE_EMULATOR_HOST="127.0.0.1:8080"; $env:FIREBASE_AUTH_EMULATOR_HOST="127.0.0.1:9099"; node tools/rules-tests/emulator_seed.js
+```
+```powershell
+flutter run -d web-server --web-port 5056 --dart-define=USE_EMULATOR=true
+```
 
-Then sign in as each role and use every screen. Expected: no permission errors in normal use; blocked
-actions (which the UI normally hides) show "You don't have permission to do this".
+Then open http://localhost:5056 (a second user: the same address in an Incognito window).
+`emulator_seed.js` **wipes both emulators** and loads four test accounts (`admin@`, `member@`, `member2@`,
+`viewer@test.local`, password `test1234`) and pre-aged test festivals (locked, idle 40 days, in Trash 10 and 31
+days, an old to-do list, last year's festivals...). It refuses to run unless the emulator hosts are set.
+`USE_EMULATOR` is ignored in release builds.

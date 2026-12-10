@@ -3,7 +3,7 @@
 **Branch:** `task/t13-release` · **Depends on:** T12 · This is the **only** task that deploys.
 
 ## Goal
-Ship everything from T01–T12 as **v3.9**: website + APK. v3.9 is a **forced update**. Then publish the security rules, test as all three roles, and tag the release.
+Ship everything from T01–T12 as **v3.9**: website + APK. v3.9 is a **forced update**. Then publish the security rules, test as all three roles (`docs/TESTING.md`, "After T13"), and tag the release.
 
 ## Background
 - Current live version is v3.8: website on Firebase Hosting, APK shared over WhatsApp and through `app_config/settings.update_url`.
@@ -23,6 +23,7 @@ D36 (one release, annotated tag `v3.9`; v4 = new features) · D37 (forced update
    - `flutter analyze` clean
    - `flutter test` (if tests exist)
    - the rules tests in `tools/rules-tests` pass
+   - `docs/TESTING.md` Parts A (emulator) and B (live) are ticked, and anything that failed is fixed
 2. **Owner: backup** (`tools/backup`) and copy it to Drive.
 3. **Indexes:** `firebase deploy --only firestore:indexes` (answer **No** to deleting others). Wait for "Enabled".
 4. **Backfills** (owner runs, dry run first, then `--confirm`):

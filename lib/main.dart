@@ -2,6 +2,7 @@
 // --- FULL FILE (Reverted AppBar Color) ---
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart'; // For kIsWeb
@@ -16,18 +17,30 @@ import 'package:mv_app/features/auth/auth_gate.dart';
 import 'package:mv_app/features/more/providers/theme_provider.dart';
 import 'package:mv_app/firebase_options.dart';
 
+const bool _useEmulator = bool.fromEnvironment('USE_EMULATOR');
+const String _emulatorHost = String.fromEnvironment('EMULATOR_HOST', defaultValue: 'localhost');
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
 
+  // Debug only: talk to the local Firebase emulators instead of the live
+  // project (T12 rules click-through, see tools/rules-tests/README.md). Off
+  // unless built with --dart-define=USE_EMULATOR=true; never in release.
+  if (kDebugMode && _useEmulator) {
+    FirebaseFirestore.instance.useFirestoreEmulator(_emulatorHost, 8080);
+    await FirebaseAuth.instance.useAuthEmulator(_emulatorHost, 9099);
+  }
+
   // Web: keep loaded data on the device so it can be viewed offline (T05,
   // D12). Android/iOS already do this by default, so their settings are left
   // alone. Must run before Firestore is first used. If another tab already
   // holds the cache, the Firebase JS SDK logs a warning and falls back to
   // memory only; it never crashes.
-  if (kIsWeb) {
+  // (Not with the emulator: its data must not mix with the live cache.)
+  if (kIsWeb && !(kDebugMode && _useEmulator)) {
     try {
       FirebaseFirestore.instance.settings = const Settings(persistenceEnabled: true);
     } catch (e) {

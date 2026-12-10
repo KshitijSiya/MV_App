@@ -146,8 +146,11 @@ If something is needed in two places, move it into `lib/core` instead of copying
 
 ## 13. Security rules *(from T12)*
 - `firestore.rules` is the real enforcement. App checks are only for the user interface.
-- Any new collection, field that gets written, or permission needs a rules update and a rules test (`tools/rules-tests`) in the same task.
-- Reads: any signed-in user. Writes: by role, as in section 7.
+- Any new collection, field that gets written, or permission needs a rules update and a rules test (`tools/rules-tests/rules.test.js`) in the same task. Run `npm test` in `tools/rules-tests` (Firestore emulator; needs Java 17+); every test must pass.
+- Reads: any signed-in user. Writes: by role, as in section 7. Anything without a rule is denied, so a new collection or subcollection is unusable until it gets one.
+- The rules mirror the app's writes exactly: created docs carry `createdBy == uid` and `createdAt` = server time; logs carry `changedBy == uid` and `timestamp` = server time; every write inside a festival needs the festival open (not locked, not in Trash). Keep these when changing a save.
+- Each `get()` in a rule costs a read and a request may make at most 20 distinct ones: keep rules that run on bulk jobs (Trash, purge) free of per-item reads of *other* documents.
+- To try the app against the rules, use the emulator click-through in `tools/rules-tests/README.md` (`--dart-define=USE_EMULATOR=true`, debug builds only).
 - Never publish rules outside the release task unless the task says so. Firebase keeps old versions in its history for rollback.
 
 ## 14. Secrets and privacy (the repo is public)

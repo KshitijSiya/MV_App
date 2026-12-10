@@ -158,7 +158,7 @@ Dialog with amount, refund switch, received from / refunded to, handled by, **da
 - **Memories (D31):** adding reads the slot docs (`slot1`, `slot2`) in a transaction and writes the first free one; full → "Memory limit reached (2 photos)." The limit is also checked (one server read) before picking and again before uploading, so a full festival uploads nothing. Deleting a memory deletes its slot doc, which frees it.
 
 ### Admin transfer (exists)
-1. The Admin picks a Member → writes `app_config/admin_transfer`.
+1. The Admin picks a Member → writes `app_config/admin_transfer` (a new offer replaces a pending one).
 2. The named user sees a dialog in `MainShell`. Accept → one transaction (reads the offer first): new Admin role, old Admin becomes Member, offer deleted. Decline or cancel → the offer is deleted.
 
 ### Offline (from T05, D12, D13)
@@ -167,6 +167,19 @@ Dialog with amount, refund switch, received from / refunded to, handled by, **da
 - Receipt/memory with a photo: check online → upload to Cloudinary (`runSafeUpload`, "Photo upload failed" on error) → transaction. If the transaction fails after the upload, the leftover photo is accepted (D15).
 - While offline, a banner shows *"Offline — showing saved data. Adding and editing need internet."* and add/edit/delete/settle buttons are greyed out (`OnlineOnly`). Viewing, logs, export and navigation still work.
 - Photos come from the image cache (`AppNetworkImage`) if viewed before; an unseen photo shows a "not available offline" placeholder. On web the browser's own HTTP cache is used.
+
+### Security rules (T12; published in T13)
+`firestore.rules` enforces every permission; tests in `tools/rules-tests` (emulator). In short:
+- **Reads:** any signed-in user (D1, D2). `app_config` and `usernames` also before sign-in. Collection-group reads of `bills`/`funds` for the dashboard and Trash.
+- **`users`:** create your own doc as `Viewer` only. Update yourself except `role`/`uid`/`email`/`createdAt`. Admin sets others Viewer ↔ Member (never Admin). Admin moves only through the accept transaction: the recipient named in `app_config/admin_transfer` sets themself Admin, the offering Admin to Member and deletes the offer, all checked against each other (`getAfter`/`existsAfter`). No deletes.
+- **`usernames`:** create with your own uid (never overwrite), delete your own (or Admin). No updates.
+- **`app_config`:** `settings`, `maintenance` Admin only. `admin_transfer`: Admin creates (or replaces) as `fromUid`; Admin or the recipient deletes.
+- **`festivals`:** Admin creates, renames, pins, locks/unlocks (any time), deletes to Trash and edits (only while open), restores, and purges (Trash only). Members may update only `lastActivityAt` (server time) of an open festival, the side-write of every save inside it. Festival logs: Admin creates; never edited.
+- **`bills`/`funds`:** create by Member/Admin in an open festival, as themself, server `createdAt`, whole-rupee amount (receipt > 0, collection ≠ 0, 7 digits). Member edits/soft-deletes their own within 5 minutes; the creator settles their own "To Be Paid" any time; Admin edits, restores and settles any time. Nothing changes in a locked festival (Admin included), except the purge job's `deletedAt`/`deleteReason` backfill on items already in Trash and restoring a festival from Trash. Permanent delete: Admin, items in Trash. Logs: as themself with server time, while open; never edited; Admin deletes (purge).
+- **Hub:** notes/to-dos/memories need an open festival. Creator (Member) within 1 hour or the Admin edits/deletes. Any Member ticks to-dos (only `items` changes, no item added or removed; `items` must be a map, so v3.8 apps are refused, D37). Memories only as `slot1`/`slot2`, created when free, never edited. Vendors: creator within 1 hour or Admin; not locked with festivals. `member_contacts`: Admin.
+- **Everything else is denied.**
+
+The debug app can run against the local emulators with `--dart-define=USE_EMULATOR=true` (`main.dart`; ignored in release builds, and the web offline cache stays off then).
 
 ## 4. External services
 - **Cloudinary:** unsigned preset `mv_app_preset`, cloud `dfvst2rac`. Upload only; URLs are stored in Firestore. `StorageService.getOptimizedImageUrl` adds `f_auto,q_auto,w_<max>,c_limit`.

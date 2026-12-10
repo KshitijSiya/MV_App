@@ -42,6 +42,7 @@ The app ships as an Android APK (shared over WhatsApp) and a website (`mvmm-app.
 - `lib/features/more/`: profile and settings, theme provider.
 - `tools/`: scripts that run on a laptop (backup, restore, backfills, rules tests). Added from T01.
   - `tools/backup/` (see its README): set `$env:MV_SA_KEY` to the key path, then `npm install`, `npm run backup`, `npm run restore -- <folder>` (dry run; `--collection <path> [--recursive]`, `--confirm` to write).
+  - `tools/rules-tests/` (see its README): `npm install`, `npm test` runs the `firestore.rules` tests on the emulator (Java 17+). `node tools/rules-tests/audit.js` (read-only, `MV_SA_KEY`) checks live data against the rules. Emulator click-through: `--dart-define=USE_EMULATOR=true` (debug only).
   - `tools/backfill/` (see its README): one-off data fixes, e.g. `node tools/backfill/name_lower.js` (dry run; `--confirm` to write). Uses `tools/backup`'s packages and `MV_SA_KEY`.
 - `docs/`: everything below.
 

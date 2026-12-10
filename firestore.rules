@@ -1,21 +1,486 @@
 rules_version = '2';
+
+// MV Sync — Firestore security rules (T12, published in T13).
+//
+// The database itself enforces every permission the app shows
+// (CONVENTIONS §7, §13). The app's own checks only shape the screens.
+//
+// - Reads: any signed-in user (D1, D2). No email-verification requirement.
+//   `app_config` and `usernames` can be read before signing in.
+// - Writes: by role (Admin / Member / Viewer), ownership, time window and the
+//   festival lock. Anything not matched below is denied.
+//
+// Times come from the server: `request.time` is the server's clock, and the
+// app writes `FieldValue.serverTimestamp()`, which equals `request.time` here.
+//
+// Cost: each get()/exists() costs one read. Within one request (one
+// transaction) the same document is read once, so a 450-write purge still
+// costs only `users/{me}` + the festival.
+//
+// Tests: tools/rules-tests (see its README). Every change here needs a test.
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    // App config (App version, update url, download link) is publicly readable so anyone can download APK and check updates before logging in
-    match /app_config/{document} {
-      allow read: if true;
-      allow write: if request.auth != null;
+
+    // ---------------------------------------------------------------------
+    // Helpers
+    // ---------------------------------------------------------------------
+
+    function signedIn() {
+      return request.auth != null;
     }
 
-    // Usernames registry is publicly readable so registration can check username uniqueness before creating account
-    match /usernames/{username} {
-      allow read: if true;
-      allow write: if request.auth != null;
+    function myUid() {
+      return request.auth.uid;
     }
 
-    // All other data requires user authentication
-    match /{document=**} {
-      allow read, write: if request.auth != null;
+    // The caller's own user doc (one read, cached for the whole request).
+    function me() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
+
+    function role() {
+      return me().get('role', 'Viewer');
+    }
+
+    function isAdmin() {
+      return signedIn() && role() == 'Admin';
+    }
+
+    // Member or Admin: may add things.
+    function canWrite() {
+      return signedIn() && role() in ['Admin', 'Member'];
+    }
+
+    function isMember() {
+      return signedIn() && role() == 'Member';
+    }
+
+    // The stored doc was created by the caller.
+    function isOwner(field) {
+      return resource.data.get(field, null) == request.auth.uid;
+    }
+
+    // Still inside a time window that started at `ts` (server time).
+    function within(ts, dur) {
+      return ts is timestamp && request.time < ts + dur;
+    }
+
+    // Only these top-level fields change in this update.
+    function onlyChanged(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    // None of these fields change in this update (missing stays missing).
+    function unchanged(keys) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(keys);
+    }
+
+    function festivalPath(fid) {
+      return /databases/$(database)/documents/festivals/$(fid);
+    }
+
+    // The festival doc as it is BEFORE this request (one read, cached).
+    function festival(fid) {
+      return get(festivalPath(fid)).data;
+    }
+
+    // Same rule as the app's isFestivalLocked (T10, D25-D28):
+    // locked by the Admin, OR nothing happened for 30 days. The clock starts
+    // at the later of (lastActivityAt, else createdAt) and unlockedAt, so
+    // "now > max(a, b) + 30d" is written as "now > a + 30d AND now > b + 30d".
+    // A festival with no times at all counts as active (like the app).
+    function lockedData(f) {
+      let start = f.get('lastActivityAt', null) != null
+        ? f.get('lastActivityAt', null)
+        : f.get('createdAt', null);
+      let unlocked = f.get('unlockedAt', null);
+      return f.get('isLocked', false) == true
+        || (start is timestamp
+            && request.time > start + duration.value(30, 'd')
+            && (!(unlocked is timestamp) || request.time > unlocked + duration.value(30, 'd')));
+    }
+
+    function festivalLocked(fid) {
+      return lockedData(festival(fid));
+    }
+
+    function festivalDeleted(fid) {
+      return festival(fid).get('isDeleted', false) == true;
+    }
+
+    // The festival exists, isn't in Trash and isn't locked: things inside it
+    // may be written (the app's ensureFestivalWritable).
+    function festivalOpen(fid) {
+      return exists(festivalPath(fid)) && !festivalDeleted(fid) && !festivalLocked(fid);
+    }
+
+    // A whole-rupee amount that fits in 7 digits (CONVENTIONS §9, AppLimits).
+    function validAmount(a) {
+      return a is int && a >= -9999999 && a <= 9999999;
+    }
+
+    // ---------------------------------------------------------------------
+    // users/{uid}: profiles and roles (D1, D3)
+    // ---------------------------------------------------------------------
+    match /users/{uid} {
+      allow read: if signedIn();
+
+      // Sign-up: your own doc, always as Viewer (D1).
+      allow create: if signedIn()
+        && myUid() == uid
+        && request.resource.data.uid == uid
+        && request.resource.data.role == 'Viewer';
+
+      allow update: if signedIn() && (
+        // Yourself: anything (theme, later the username) except the role and
+        // the fixed identity fields.
+        (myUid() == uid && unchanged(['role', 'uid', 'email', 'createdAt']))
+        // Admin: Viewer <-> Member on someone else. Admin moves only by transfer.
+        || (myUid() != uid
+            && isAdmin()
+            && onlyChanged(['role'])
+            && resource.data.get('role', '') != 'Admin'
+            && request.resource.data.role in ['Member', 'Viewer'])
+        || acceptTransferSelf(uid)
+        || acceptTransferOldAdmin(uid)
+      );
+
+      allow delete: if false;
+
+      // Admin transfer accept (UserService.acceptAdminTransfer), one
+      // transaction: new Admin's role -> Admin, old Admin's role -> Member,
+      // offer deleted. Each part checks the others happen in the same request.
+      function transferDoc() {
+        return get(/databases/$(database)/documents/app_config/admin_transfer).data;
+      }
+      function transferGoneAfter() {
+        return !existsAfter(/databases/$(database)/documents/app_config/admin_transfer);
+      }
+      function roleAfter(u) {
+        return getAfter(/databases/$(database)/documents/users/$(u)).data.get('role', '');
+      }
+      // The named recipient (a Member) makes themself Admin.
+      function acceptTransferSelf(u) {
+        return myUid() == u
+          && exists(/databases/$(database)/documents/app_config/admin_transfer)
+          && transferDoc().toUid == myUid()
+          && transferDoc().fromUid != myUid()
+          && resource.data.get('role', '') == 'Member'
+          && onlyChanged(['role'])
+          && request.resource.data.role == 'Admin'
+          && roleAfter(transferDoc().fromUid) == 'Member'
+          && transferGoneAfter();
+      }
+      // ...and in the same batch turns the offering Admin into a Member.
+      function acceptTransferOldAdmin(u) {
+        return myUid() != u
+          && exists(/databases/$(database)/documents/app_config/admin_transfer)
+          && transferDoc().toUid == myUid()
+          && transferDoc().fromUid == u
+          && resource.data.get('role', '') == 'Admin'
+          && onlyChanged(['role'])
+          && request.resource.data.role == 'Member'
+          && roleAfter(myUid()) == 'Admin'
+          && transferGoneAfter();
+      }
+    }
+
+    // ---------------------------------------------------------------------
+    // usernames/{name}: uniqueness registry (D4). Read before sign-up.
+    // Renaming later = create the new name + delete the old one.
+    // ---------------------------------------------------------------------
+    match /usernames/{name} {
+      allow read: if true;
+      allow create: if signedIn() && request.resource.data.uid == myUid();
+      allow delete: if signedIn() && (resource.data.get('uid', '') == myUid() || isAdmin());
+      allow update: if false;
+    }
+
+    // ---------------------------------------------------------------------
+    // app_config/{doc}: update settings, maintenance, admin transfer offer.
+    // Readable before sign-in (update check, APK link).
+    // ---------------------------------------------------------------------
+    match /app_config/{doc} {
+      allow read: if true;
+
+      // settings (update_url!) and the Admin app's purge date: Admin only.
+      allow write: if doc in ['settings', 'maintenance'] && isAdmin();
+
+      // Admin offers ownership to someone else (D3). Offering again while an
+      // offer is pending overwrites it (the app does a set), so update is
+      // allowed under the same conditions as create.
+      allow create, update: if doc == 'admin_transfer'
+        && isAdmin()
+        && request.resource.data.fromUid == myUid()
+        && request.resource.data.toUid != myUid();
+
+      // Cancel (Admin), decline or accept (the named recipient).
+      allow delete: if doc == 'admin_transfer'
+        && signedIn()
+        && (isAdmin() || resource.data.get('toUid', '') == myUid());
+    }
+
+    // ---------------------------------------------------------------------
+    // festivals/{fid}
+    // ---------------------------------------------------------------------
+    match /festivals/{fid} {
+      allow read: if signedIn();
+
+      // Admin only (create, clone).
+      allow create: if isAdmin()
+        && request.resource.data.createdBy == myUid()
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.get('isDeleted', false) == false
+        && request.resource.data.get('isLocked', false) == false;
+
+      allow update: if signedIn() && (
+        // Every save inside a festival also sets lastActivityAt (D26), so
+        // Members may touch that one field while the festival is open.
+        (canWrite()
+          && onlyChanged(['lastActivityAt'])
+          && request.resource.data.lastActivityAt == request.time
+          && resource.data.get('isDeleted', false) == false
+          && !lockedData(resource.data))
+        || (isAdmin() && adminFestivalUpdate())
+      );
+
+      // Permanent delete: from Trash only (purge, D23-D24).
+      allow delete: if isAdmin() && resource.data.get('isDeleted', false) == true;
+
+      function adminFestivalUpdate() {
+        return
+          // Rename and pin work while locked (T10).
+          onlyChanged(['name', 'nameLower', 'iconName', 'isPinned'])
+          // Lock (D25): only the lock fields.
+          || (onlyChanged(['isLocked', 'lockedAt', 'lockedBy'])
+              && request.resource.data.isLocked == true
+              && request.resource.data.lockedAt == request.time)
+          // Unlock (D25): restarts the 30-day clock.
+          || (onlyChanged(['isLocked', 'unlockedAt'])
+              && request.resource.data.isLocked == false
+              && request.resource.data.unlockedAt == request.time)
+          // In Trash: restore and the purge job's deletedAt backfill. A
+          // festival in Trash is frozen anyway, so the lock doesn't apply.
+          || resource.data.get('isDeleted', false) == true
+          // Anything else (move to Trash, activity time...): only while open.
+          // The lock fields change only through lock/unlock above.
+          || (!lockedData(resource.data)
+              && unchanged(['isLocked', 'lockedAt', 'lockedBy', 'unlockedAt', 'createdBy', 'createdAt']));
+      }
+
+      // --- festivals/{fid}/logs: lock / unlock events (T10) ---
+      match /logs/{logId} {
+        allow read: if signedIn();
+        allow create: if isAdmin()
+          && request.resource.data.changedBy == myUid()
+          && request.resource.data.timestamp == request.time;
+        allow delete: if isAdmin(); // purge
+        allow update: if false;     // logs are never edited
+      }
+
+      // --- Receipts and collections ---------------------------------------
+      // bills (receipts) and funds (collections) share one rule set.
+      match /{kind}/{itemId} {
+        allow read: if signedIn() && kind in ['bills', 'funds'];
+
+        allow create: if kind in ['bills', 'funds']
+          && canWrite()
+          && festivalOpen(fid)
+          && request.resource.data.createdBy == myUid()
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.get('isDeleted', false) == false
+          && request.resource.data.get('festivalId', fid) == fid
+          && validNewAmount(kind);
+
+        allow update: if kind in ['bills', 'funds']
+          && signedIn()
+          && unchanged(['createdBy', 'createdAt', 'id', 'festivalId'])
+          && amountStillValid(kind)
+          && (adminItemUpdate() || memberItemUpdate() || settleByCreator(kind));
+
+        // Permanent delete (Trash / purge): Admin, item or festival in Trash.
+        allow delete: if kind in ['bills', 'funds']
+          && isAdmin()
+          && (resource.data.get('isDeleted', false) == true || festivalDeleted(fid));
+
+        // Receipt: total > 0. Collection: anything but 0 (negative = refund).
+        function validNewAmount(k) {
+          return k == 'bills'
+            ? validAmount(request.resource.data.totalAmount) && request.resource.data.totalAmount > 0
+            : validAmount(request.resource.data.amount) && request.resource.data.amount != 0;
+        }
+
+        function amountStillValid(k) {
+          let field = k == 'bills' ? 'totalAmount' : 'amount';
+          return !(field in request.resource.data.diff(resource.data).affectedKeys())
+            || (k == 'bills'
+                ? validAmount(request.resource.data.totalAmount) && request.resource.data.totalAmount > 0
+                : validAmount(request.resource.data.amount) && request.resource.data.amount != 0);
+        }
+
+        function adminItemUpdate() {
+          return isAdmin() && (
+            // The daily purge job's backfill on items already in Trash. Checked
+            // first: it needs no festival read, and one job touches items of
+            // many festivals.
+            (resource.data.get('isDeleted', false) == true
+              && request.resource.data.get('isDeleted', false) == true
+              && onlyChanged(['deletedAt', 'deleteReason']))
+            // Festival in Trash: its items are restored with it (D22).
+            || festivalDeleted(fid)
+            // Normal edit / delete / restore / settle: festival open (D27).
+            || festivalOpen(fid)
+          );
+        }
+
+        // Member: own item, within 5 minutes of its server createdAt (D5).
+        // Edit or move to Trash; never restore (Trash is Admin only).
+        function memberItemUpdate() {
+          return isMember()
+            && isOwner('createdBy')
+            && within(resource.data.get('createdAt', null), duration.value(5, 'm'))
+            && resource.data.get('isDeleted', false) == false
+            && festivalOpen(fid);
+        }
+
+        // The receipt's creator (a Member) marks their "To Be Paid" receipt
+        // as paid back, at any time.
+        function settleByCreator(k) {
+          return k == 'bills'
+            && isMember()
+            && isOwner('createdBy')
+            && resource.data.get('isReimbursement', false) == true
+            && request.resource.data.isReimbursement == false
+            && onlyChanged(['isReimbursement', 'updatedAt', 'lastEditedBy'])
+            && request.resource.data.updatedAt == request.time
+            && request.resource.data.lastEditedBy == myUid()
+            && resource.data.get('isDeleted', false) == false
+            && festivalOpen(fid);
+        }
+
+        // --- …/bills/{id}/logs, …/funds/{id}/logs ---
+        match /logs/{logId} {
+          allow read: if signedIn() && kind in ['bills', 'funds'];
+          allow create: if kind in ['bills', 'funds']
+            && canWrite()
+            && request.resource.data.changedBy == myUid()
+            && request.resource.data.timestamp == request.time
+            // Open festival, or the Admin restoring a festival from Trash.
+            && (festivalOpen(fid) || (isAdmin() && festivalDeleted(fid)));
+          allow delete: if kind in ['bills', 'funds'] && isAdmin(); // purge
+          allow update: if false; // logs are never edited
+        }
+      }
+
+      // --- Hub: notes and to-do groups (D6) -------------------------------
+      match /{hub}/{itemId} {
+        allow read: if signedIn() && hub in ['notes', 'todos'];
+
+        allow create: if hub in ['notes', 'todos']
+          && canWrite()
+          && festivalOpen(fid)
+          && request.resource.data.createdBy == myUid()
+          && request.resource.data.createdAt == request.time
+          && (hub == 'notes' || request.resource.data.items is map);
+
+        allow update: if hub in ['notes', 'todos']
+          && canWrite()
+          && festivalOpen(fid)
+          && unchanged(['createdBy', 'createdAt'])
+          // to-do items are a map from v3.9 (T07); v3.8 apps wrote an array.
+          && (hub == 'notes' || request.resource.data.items is map)
+          && (canManageHub() || (hub == 'todos' && tickOnly()));
+
+        allow delete: if hub in ['notes', 'todos']
+          && ((festivalOpen(fid) && canManageHub())
+              || (isAdmin() && festivalDeleted(fid))); // purge with the festival
+
+        // Admin always; a Member their own item within 1 hour (D6).
+        function canManageHub() {
+          return isAdmin()
+            || (isMember()
+                && isOwner('createdBy')
+                && within(resource.data.get('createdAt', null), duration.value(1, 'h')));
+        }
+
+        // Anyone who can write may tick items (D30): only `items` changes and
+        // no item is added or removed. Rules can't loop over the map, so the
+        // fields changed inside an existing item aren't checked one by one
+        // (the app changes only isDone and completedByName). An old array
+        // group is converted to the map on its first tick (same item count).
+        function tickOnly() {
+          let before = resource.data.get('items', {});
+          let after = request.resource.data.items;
+          return onlyChanged(['items'])
+            && (before is map
+                ? after.keys().hasOnly(before.keys()) && before.keys().hasOnly(after.keys())
+                : before is list && after.size() == before.size());
+        }
+      }
+
+      // --- Hub: memories, fixed slots slot1/slot2 (D31) -------------------
+      match /memories/{slot} {
+        allow read: if signedIn();
+
+        // create = the slot is free; so at most 2 memories, even in a race.
+        allow create: if slot in ['slot1', 'slot2']
+          && canWrite()
+          && festivalOpen(fid)
+          && request.resource.data.createdBy == myUid()
+          && request.resource.data.createdAt == request.time;
+
+        allow update: if false;
+
+        // Admin, or the creator (Member) within 1 hour, while open; the Admin
+        // also when purging the festival. Old auto-id memories too.
+        allow delete: if (festivalOpen(fid)
+              && (isAdmin()
+                  || (isMember()
+                      && isOwner('createdBy')
+                      && within(resource.data.get('createdAt', null), duration.value(1, 'h')))))
+          || (isAdmin() && festivalDeleted(fid));
+      }
+    }
+
+    // ---------------------------------------------------------------------
+    // Collection-group reads: the dashboard's yearly totals and Trash.
+    // ---------------------------------------------------------------------
+    match /{path=**}/bills/{billId} {
+      allow read: if signedIn();
+    }
+    match /{path=**}/funds/{fundId} {
+      allow read: if signedIn();
+    }
+
+    // ---------------------------------------------------------------------
+    // vendors/{id}: the global vendor directory (D32). Not festival data,
+    // so the festival lock doesn't apply.
+    // ---------------------------------------------------------------------
+    match /vendors/{vendorId} {
+      allow read: if signedIn();
+      allow create: if canWrite()
+        && request.resource.data.createdBy == myUid()
+        && request.resource.data.createdAt == request.time;
+      allow update: if canManageVendor() && unchanged(['createdBy', 'createdAt']);
+      allow delete: if canManageVendor();
+
+      function canManageVendor() {
+        return isAdmin()
+          || (isMember()
+              && isOwner('createdBy')
+              && within(resource.data.get('createdAt', null), duration.value(1, 'h')));
+      }
+    }
+
+    // ---------------------------------------------------------------------
+    // member_contacts/{id}: committee & member directory. Admin edits.
+    // ---------------------------------------------------------------------
+    match /member_contacts/{contactId} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    // Everything else is denied (no rule matches).
   }
 }

@@ -17,7 +17,7 @@ Each session ticks its row, fills in the date, and adds any console or laptop ac
 | T09 | [Trash overhaul](tasks/T09-trash-overhaul.md) | T08 | `task/t09-trash` | ✅ | 2026-12-04 |
 | T10 | [Festival locking](tasks/T10-festival-locking.md) | T09 | `task/t10-locking` | ✅ | 2026-12-04 |
 | T11 | [Split large files](tasks/T11-split-large-files.md) | T10 | `task/t11-split-files` | ✅ | 2026-12-04 |
-| T12 | [Firestore security rules](tasks/T12-security-rules.md) | T11 | `task/t12-rules` | ☐ | |
+| T12 | [Firestore security rules](tasks/T12-security-rules.md) | T11 | `task/t12-rules` | ✅ | 2026-12-10 |
 | T13 | [Release v3.9](tasks/T13-release-v3.9.md) | T12 | `task/t13-release` | ☐ | |
 
 **Release:** everything ships together in T13 as **v3.9** (website + APK, forced update, annotated tag `v3.9`). Nothing is deployed before T13.
@@ -68,3 +68,4 @@ Each session adds a line here when the owner does something outside the code (Fi
 | 2026-12-04 | T08 | Deployed `firestore.indexes.json` (`bills` + `funds` collection-group, both Enabled; nothing deleted). Ran `tools/backfill/name_lower.js --confirm` (4 festivals updated; re-run shows nothing to do). App checks passed in debug. |
 | 2026-12-04 | T09 | Backup taken before running the new build (`backups/2026-12-04_1706`, copied to Drive). Deployed `firestore.indexes.json` (Trash + purge indexes, `isDeleted` collection-group overrides; nothing deleted). Trash verification checks passed on a test festival. |
 | 2026-12-04 | T10 | **Pending (do at T13, before the release goes out):** take a backup, then `node tools/backfill/last_activity.js` (dry run, then `--confirm`). Festivals idle for more than 30 days (e.g. Ganesh 2026) will show as locked after release; that's expected. |
+| 2026-12-10 | T12 | Ran `tools/rules-tests/audit.js` on the live data (read-only): nothing blocking, no backfill needed. Notes: 3 festivals without `lastActivityAt` (the T10 backfill at T13 covers them), 4 old array to-do groups (convert on first tick), 18 leftover logs of receipts deleted before T09 (harmless). Rules written and tested; **not published** (T13 publishes them). |
